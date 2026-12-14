@@ -13,6 +13,7 @@ jobs:
         with:
           node-version: 24
       - run: node --check assets/js/site.js && node --check assets/js/player.js
+      - run: node --check admin/studio.js && node --check functions/api/works.js
       - run: node build.js
       - run: node --test tests/*.mjs
       - run: node scripts/package.js

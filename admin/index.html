@@ -1,87 +1,97 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <!-- 后台页面不要被搜索引擎收录 -->
-  <meta name="robots" content="noindex, nofollow" />
-  <title>内容后台 · 作品集</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>作品库 · ZP Studio</title>
+  <link rel="stylesheet" href="/admin/studio.css">
 </head>
 <body>
-  <!--
-    =====================================================================
-     后台入口（访问 https://portfolio-site-7i5.pages.dev/admin/ 打开）
-    ---------------------------------------------------------------------
-     · Sveltia CMS（Decap CMS 的兼容替代）：界面更清爽、中文字体更好、
-       表单支持分组折叠与一行摘要，配置项与原 Decap 配置完全兼容。
-     · 配置读取同目录的 config.yml；登录仍走 GitHub OAuth，
-       即 /api/auth → GitHub → /api/callback，回调地址无需改动。
-     · 重要（勿删）：CDN 脚本采用动态 import() 加载，此时
-       document.currentScript 为 null，Sveltia 的「自动初始化」会被跳过，
-       因此下方必须显式调用 window.CMS.init()，否则页面会全白。
-     · 迁移前的原文件已备份在仓库 _legacy-decap-backup/，
-       需要退回 Decap CMS 请见该目录下的 README.md。
-    =====================================================================
-  -->
-  <noscript>本后台需要启用 JavaScript 才能使用，请在浏览器中开启后刷新页面。</noscript>
-  <!-- 访客链接管理入口：悬浮按钮，始终可见，点击在新窗口打开管理页 -->
-  <a id="links-entry" href="/admin/links/" target="_blank" rel="noopener">访客与视频管理</a>
-  <style>
-    #links-entry {
-      position: fixed;
-      right: 16px;
-      bottom: 16px;
-      z-index: 99999;
-      background: #16a34a;
-      color: #fff;
-      padding: 9px 14px;
-      border-radius: 8px;
-      text-decoration: none;
-      font: 600 13px/1.4 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
-      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
-    }
-    #links-entry:hover { filter: brightness(1.12); }
-  </style>
-  <script type="module">
-    // Sveltia CMS 官方发行文件；主源失败时自动切换备用源，提升加载成功率
-    const CDN_SOURCES = [
-      "https://unpkg.com/@sveltia/cms@5.7.5/dist/sveltia-cms.js",
-      "https://cdn.jsdelivr.net/npm/@sveltia/cms@5.7.5/dist/sveltia-cms.js"
-    ];
-
-    function showError(text) {
-      document.body.innerHTML =
-        '<p style="font:16px/1.8 system-ui,-apple-system,Segoe UI,sans-serif;padding:24px;max-width:640px">' +
-        text +
-        "</p>";
-    }
-
-    let loaded = false;
-    for (const url of CDN_SOURCES) {
-      try {
-        await import(url);
-        loaded = true;
-        break;
-      } catch (err) {
-        console.warn("CMS 资源加载失败，尝试下一个源：", url, err);
-      }
-    }
-
-    if (!loaded) {
-      showError("后台资源加载失败：请检查网络连接后刷新页面；若持续失败，可先访问站点首页确认网络正常，再联系维护者。");
-    } else if (!window.CMS || typeof window.CMS.init !== "function") {
-      console.error("未找到 CMS.init，后台无法初始化。");
-      showError("后台脚本已加载但初始化接口缺失，请刷新页面重试；若持续失败，请联系维护者。");
-    } else {
-      // 必须显式初始化：动态 import() 时 document.currentScript 为 null，
-      // Sveltia 不会自动初始化（不渲染任何界面，表现为白屏）。
-      try {
-        window.CMS.init();
-      } catch (err) {
-        console.error("后台初始化失败：", err);
-        showError("后台初始化失败，请刷新页面重试；若持续失败，请把浏览器控制台报错反馈给维护者。");
-      }
-    }
-  </script>
+  <template id="brand"><span class="brand"><svg width="36" height="26" viewBox="0 0 36 26" fill="currentColor" aria-hidden="true"><path d="M0 25 8 1h8L8 25zm12 0 8-24h8l-8 24zm14-5 4-14 6 7z"/></svg>ZP Studio</span></template>
+  <main id="signin">
+    <section>
+      <div data-brand></div>
+      <h1>作品管理</h1><p>登录后管理作品、素材和访客权限。</p>
+      <button class="primary" id="login"><i data-icon="github"></i>使用 GitHub 登录</button>
+      <div id="notice" role="status"></div>
+      <a class="classic" href="/admin/classic.html">打开原版 CMS <i data-icon="external"></i></a>
+      <noscript>请开启 JavaScript 后刷新页面。</noscript>
+    </section>
+  </main>
+  <div id="app" hidden>
+    <div id="shade"></div>
+    <aside id="sidebar">
+      <div class="logo" data-brand></div>
+      <nav aria-label="工作空间">
+        <h2>内容管理</h2>
+        <button data-page="all"><i data-icon="grid"></i>作品库<small></small></button>
+        <button data-page="featured"><i data-icon="star"></i>首页精选<small></small></button>
+        <button data-page="hidden"><i data-icon="eyeOff"></i>已隐藏<small></small></button>
+        <button data-page="media"><i data-icon="image"></i>封面素材</button>
+        <h2>站点管理</h2>
+        <a href="/admin/links/#visitors"><i data-icon="users"></i>访客与统计</a>
+        <a href="/admin/links/#video"><i data-icon="film"></i>视频助手</a>
+        <a href="/admin/classic.html" title="使用原版 CMS 编辑个人资料、分享卡片与其他字段"><i data-icon="settings"></i>全站设置<i data-icon="external"></i></a>
+      </nav>
+      <footer><b>ZP</b><div>赵鹏<small id="role">管理员</small></div><button class="icon" id="logout" aria-label="退出登录" title="退出登录"><i data-icon="logout"></i></button></footer>
+    </aside>
+    <main class="workspace">
+      <header>
+        <button class="icon" id="menu" aria-label="打开导航" aria-controls="sidebar"><i data-icon="menu"></i></button>
+        <label class="search"><i data-icon="search"></i><input id="query" type="search" autocomplete="off" placeholder="搜索作品、客户或标识" aria-label="搜索作品"><kbd>/</kbd></label>
+        <span id="demoLabel" hidden>本地预览</span>
+        <a class="visit" href="/" target="_blank" rel="noopener" aria-label="查看网站"><span>查看网站</span><i data-icon="external"></i></a>
+      </header>
+      <section class="library">
+        <div class="title"><h1 id="heading">作品库</h1><span id="count" aria-live="polite"></span><button class="primary" id="add"><i data-icon="plus"></i>新建作品</button></div>
+        <div class="toolbar">
+          <div id="categories" aria-label="作品分类"></div>
+          <div class="tools">
+            <label class="sort compact"><select id="categoryFilter" aria-label="作品分类"></select><i data-icon="down"></i></label>
+            <label class="sort"><i data-icon="sort"></i><select id="order" aria-label="作品排序"><option value="priority">展示顺序</option><option value="date">交付时间</option><option value="title">作品名称</option><option value="original">原始顺序</option></select><i data-icon="down"></i></label>
+            <div class="views"><button class="icon" id="grid" title="网格视图" aria-label="网格视图"><i data-icon="grid"></i></button><button class="icon" id="list" title="列表视图" aria-label="列表视图"><i data-icon="list"></i></button></div>
+          </div>
+        </div>
+        <div id="cards"></div>
+        <div id="empty" hidden><i data-icon="search"></i><h2>没有符合条件的作品</h2><button id="reset">查看全部作品</button></div>
+      </section>
+    </main>
+  </div>
+  <dialog id="editor" aria-labelledby="editorTitle">
+    <form id="edit">
+      <div class="bar"><h2 id="editorTitle">编辑作品</h2><button type="button" class="icon cancel" aria-label="关闭编辑"><i data-icon="x"></i></button></div>
+      <div class="fields">
+        <section class="visual">
+          <h3>封面预览</h3><div id="preview"></div>
+          <div class="actions"><button id="upload" type="button"><i data-icon="upload"></i>上传封面</button><button type="button" id="choose">从素材选择</button></div>
+          <input type="file" hidden id="file" accept="image/jpeg,image/png,image/webp">
+          <p class="hint">建议使用 16:9 横图，支持 JPG、PNG 和 WebP。</p>
+          <h3>展示设置</h3>
+          <label class="switch">首页精选<input type="checkbox" name="featured"></label>
+          <label class="switch">隐藏作品<input type="checkbox" name="hidden"></label>
+          <p class="hint">首页轮播使用排序靠前的三件可见精选作品。</p>
+          <p class="hint advanced">需要编辑角色、软件、成果数据或详细思路时，请使用全站设置。</p>
+        </section>
+        <section class="details">
+          <label class="wide">作品标题<input name="title" required maxlength="150" placeholder="填写作品名称"></label>
+          <label>链接标识<input name="id" required maxlength="120" pattern="[a-zA-Z0-9_\-]+" placeholder="如 brand-film" title="字母、数字、短横线或下划线，发布后锁定"></label>
+          <label>作品分类<select name="category"></select></label>
+          <label>排序值<input name="priority" type="number" min="1" step="1" placeholder="数字越小越靠前"></label>
+          <label>交付月份<input name="deliveredAt" type="month" placeholder="YYYY-MM" pattern="[0-9]{4}-(0[1-9]|1[0-2])"></label>
+          <label>客户 / 品牌<input name="client"></label><label>成片时长<input name="duration" placeholder="如 02:30"></label>
+          <label class="wide">视频来源<select name="type"><option value="file">视频文件 · COS / MP4</option><option value="iframe">外链嵌播 · B 站 / Vimeo / YouTube</option></select></label>
+          <label class="wide">视频地址<input name="url" placeholder="https:// 或 assets/videos/"></label>
+          <label class="wide">一句话成果<textarea name="summary" rows="2"></textarea></label>
+          <label class="wide">项目背景<textarea name="background" rows="3"></textarea></label>
+        </section>
+      </div>
+      <div class="bar bottom"><span id="feedback" role="status"></span><button type="button" class="cancel">取消</button><button type="submit" id="save" class="primary">保存并发布</button></div>
+    </form>
+  </dialog>
+  <dialog id="picker" aria-labelledby="pickerTitle"><div class="bar"><h2 id="pickerTitle">选择封面</h2><button class="icon" aria-label="关闭素材" id="closePicker"><i data-icon="x"></i></button></div><div id="gallery"></div></dialog>
+  <div id="toast" role="status" hidden></div>
+  <script src="/admin/studio.js"></script>
 </body>
 </html>

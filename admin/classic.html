@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- 后台页面不要被搜索引擎收录 -->
+  <meta name="robots" content="noindex, nofollow" />
+  <link rel="cms-config-url" type="text/yaml" href="/admin/config.yml">
+  <title>内容后台 · 作品集</title>
+</head>
+<body>
+  <!--
+    =====================================================================
+     后台入口（访问 /admin/classic.html 打开）
+    ---------------------------------------------------------------------
+     · Sveltia CMS（Decap CMS 的兼容替代）：界面更清爽、中文字体更好、
+       表单支持分组折叠与一行摘要，配置项与原 Decap 配置完全兼容。
+     · 配置读取同目录的 config.yml；登录仍走 GitHub OAuth，
+       即 /api/auth → GitHub → /api/callback，回调地址无需改动。
+     · 重要（勿删）：CDN 脚本采用动态 import() 加载，此时
+       document.currentScript 为 null，Sveltia 的「自动初始化」会被跳过，
+       因此下方必须显式调用 window.CMS.init()，否则页面会全白。
+     · 迁移前的原文件已备份在仓库 _legacy-decap-backup/，
+       需要退回 Decap CMS 请见该目录下的 README.md。
+    =====================================================================
+  -->
+  <noscript>本后台需要启用 JavaScript 才能使用，请在浏览器中开启后刷新页面。</noscript>
+  <!-- 在同一标签页返回作品库，保留工作室登录状态 -->
+  <a id="links-entry" href="/admin/">返回作品库</a>
+  <style>
+    #links-entry {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      z-index: 99999;
+      background: #ff753f;
+      color: #1a110d;
+      padding: 9px 14px;
+      border-radius: 8px;
+      text-decoration: none;
+      font: 600 13px/1.4 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+    }
+    #links-entry:hover { filter: brightness(1.12); }
+  </style>
+  <script type="module">
+    // Sveltia CMS 官方发行文件；主源失败时自动切换备用源，提升加载成功率
+    const CDN_SOURCES = [
+      "https://unpkg.com/@sveltia/cms@5.7.5/dist/sveltia-cms.js",
+      "https://cdn.jsdelivr.net/npm/@sveltia/cms@5.7.5/dist/sveltia-cms.js"
+    ];
+
+    function showError(text) {
+      document.body.innerHTML =
+        '<p style="font:16px/1.8 system-ui,-apple-system,Segoe UI,sans-serif;padding:24px;max-width:640px">' +
+        text +
+        "</p>";
+    }
+
+    let loaded = false;
+    for (const url of CDN_SOURCES) {
+      try {
+        await import(url);
+        loaded = true;
+        break;
+      } catch (err) {
+        console.warn("CMS 资源加载失败，尝试下一个源：", url, err);
+      }
+    }
+
+    if (!loaded) {
+      showError("后台资源加载失败：请检查网络连接后刷新页面；若持续失败，可先访问站点首页确认网络正常，再联系维护者。");
+    } else if (!window.CMS || typeof window.CMS.init !== "function") {
+      console.error("未找到 CMS.init，后台无法初始化。");
+      showError("后台脚本已加载但初始化接口缺失，请刷新页面重试；若持续失败，请联系维护者。");
+    } else {
+      // 必须显式初始化：动态 import() 时 document.currentScript 为 null，
+      // Sveltia 不会自动初始化（不渲染任何界面，表现为白屏）。
+      try {
+        window.CMS.init();
+      } catch (err) {
+        console.error("后台初始化失败：", err);
+        showError("后台初始化失败，请刷新页面重试；若持续失败，请把浏览器控制台报错反馈给维护者。");
+      }
+    }
+  </script>
+</body>
+</html>

@@ -44,7 +44,10 @@ portfolio-site/
 ├─ content/
 │  └─ data.json               ★ 全站唯一数据源（JSON），后台编辑器写入的就是它
 ├─ admin/
-│  ├─ index.html              后台入口（访问 /admin/ 打开）
+│  ├─ index.html              ZP Studio 作品库（/admin/）
+│  ├─ studio.js / studio.css  作品编辑、筛选与响应式界面
+│  ├─ classic.html            全站设置与原版 Sveltia CMS
+│  ├─ links/                  访客统计与视频助手
 │  └─ config.yml              ↳ Sveltia CMS 配置：仓库 / 分支 / 域名 / 字段定义
 ├─ functions/api/             ⚙ Cloudflare Pages Functions（仅线上生效）
 │  ├─ auth.js                 登录跳转 GitHub（/api/auth）
@@ -79,7 +82,7 @@ portfolio-site/
 
 | 场景 | 怎么做 |
 | --- | --- |
-| 站点已部署（推荐） | 打开 `https://你的域名/admin/`，GitHub 登录 → 「全站数据」→「作品列表」→ 点「新增作品」，填完保存即自动发布（详见第六节） |
+| 站点已部署（推荐） | 打开 `https://你的域名/admin/`，使用仓库所有者的 GitHub 账号登录，点「新建作品」，填完保存即自动发布（详见第六节） |
 | 本地 / 不用后台 | 编辑 `content/data.json`，然后在站点根目录执行 `node build.js` 重新生成 `assets/js/data.js`，刷新页面 |
 
 在 `works` 数组里追加一个对象，保存刷新即可，**页面结构不需要做任何改动**：
@@ -198,11 +201,11 @@ video: { type: "file", url: "assets/videos/my-new-work.mp4" }
 
 ---
 
-## 六、后台编辑与部署（Sveltia CMS + Cloudflare Pages）
+## 六、后台编辑与部署（ZP Studio、Sveltia CMS 和 Cloudflare Pages）
 
 部署到 Cloudflare Pages 之后，访问 `https://portfolio-site-7i5.pages.dev/admin/`，用 GitHub 账号登录，即可在网页表单里改内容，点保存自动提交并重新发布——不需要本地环境、不需要会 Git。
 
-> 后台已由 Decap CMS 迁移为 **Sveltia CMS**（配置格式兼容，登录方式与 GitHub OAuth 链路不变，原文件备份在 `_legacy-decap-backup/`）。
+> 日常编辑使用作品库。原版 Sveltia CMS 保留在「全站设置」以及 `/admin/classic.html`，可以独立登录。
 
 ### 6.1 工作原理
 
@@ -211,7 +214,7 @@ video: { type: "file", url: "assets/videos/my-new-work.mp4" }
 | 数据源 | `content/data.json`：后台编辑器读写的就是这一个文件 |
 | 构建 | `build.js` 读取 `content/data.json`，生成 `assets/js/data.js`（即 `window.PORTFOLIO_DATA = {...}`），并把 `share` 分享信息注入四页 HTML 的 og / twitter 标签 |
 | 页面 | 四个 HTML 页面用 `<script src="assets/js/data.js">` 读取数据，所以本地双击也能预览 |
-| 后台 | `admin/index.html` 加载 Sveltia CMS（动态 import 后显式 `CMS.init()`），读取 `admin/config.yml` 里的仓库与字段配置 |
+| 后台 | 作品库用 `/api/works` 读写单件作品。全站设置由 `admin/classic.html` 加载 Sveltia CMS 并读取 `admin/config.yml` |
 | 登录 | `functions/api/auth.js` 跳转 GitHub 授权 → `functions/api/callback.js` 用 code 换取 token 并回传，Client Secret 全程留在服务端 |
 | 发布 | 后台「保存」= 向 GitHub 提交一次 commit → Cloudflare Pages 检测到提交 → 执行 `node build.js` → 发布新版本 |
 
@@ -279,18 +282,19 @@ backend:
   auth_endpoint: "/api/auth"
 ```
 
-改完提交推送，Cloudflare Pages 会自动重新部署。
+如更换仓库，也要同步修改 `lib/github.js` 中的 `REPO`。作品库和访客管理使用 `main` 分支。
 
 ### 6.7 第六步：登录后台编辑（日常使用）
 
 1. 打开 `https://portfolio-site-7i5.pages.dev/admin/`；
 2. 点 **Sign in with GitHub**（「使用 GitHub 登录」），在弹出的 GitHub 页面点 **Authorize**；
-3. 进入后台 → 左侧「站点内容」→「全站数据」，可编辑四块内容（表单顺序即下列顺序）：
+3. 用搜索框或分类定位作品，点卡片编辑，或点「新建作品」。按「保存并发布」后，后台把作品和新封面合并提交到 GitHub。若仓库已有新提交，先复制未保存的内容，再刷新核对。
+4. 如需编辑更多字段，从「全站设置」进入原版 CMS，按提示登录后打开「站点内容」→「全站数据」。可编辑以下内容。
    - **作品列表**：每件作品的标题、id、客户、类型、交付时间、封面图、视频、成果数据等，支持**新增 / 删除 / 拖动排序**；
    - **分享卡片**：微信 / 朋友圈转发链接时的标题、描述与缩略图（见 6.8）；
    - **作品类型**：首页筛选按钮的分类；
    - **个人信息**（默认折叠）：姓名、头衔、简介、联系方式、Showreel、擅长方向、软件、合作品牌、工作流程、外链。
-4. 点右上角 **Save**：自动向 GitHub 提交一次 commit，Cloudflare Pages 随即重新构建并发布，约 1 分钟后线上生效。
+5. 在原版 CMS 点右上角 **Save**：自动向 GitHub 提交一次 commit，Cloudflare Pages 随即重新构建并发布，约 1 分钟后线上生效。
 
 编辑注意：
 

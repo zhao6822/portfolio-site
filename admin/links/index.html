@@ -6,27 +6,58 @@
 <meta name="robots" content="noindex,nofollow">
 <title>作品集管理 · 赵鹏</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#0b0c0e;color:#f1f1f1;font:15px/1.65 system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:#101114;color:#f1f1f1;font:14px/1.65 system-ui,sans-serif}
 .wrap{width:min(1040px,94%);margin:40px auto}header,.row{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
 header{border-bottom:1px solid #383839;padding-bottom:20px;margin-bottom:24px}
 a,summary{color:#ff8251;cursor:pointer}h1,h2,p{margin:0 0 12px}h1{font-size:26px;margin:0}h2{font-size:19px}
-p,small{color:#adb0b6}button,input,select{background:#24262b;border:1px solid #393b41;border-radius:8px;color:white;padding:10px 14px;font:inherit;max-width:100%}
+p,small{color:#adb0b6}button,input,select{background:#121316;border:1px solid #393b41;border-radius:8px;color:white;padding:10px 14px;font:inherit;max-width:100%}
 button{cursor:pointer}button:disabled{opacity:.45;cursor:default}button:hover{border-color:#ff703d}
-.primary{background:#ff723e;border:0;color:#100b08;font-weight:700}section{padding:23px;background:#151619;border:1px solid #27292d;border-radius:16px;margin:16px 0}
+.primary{background:#ff753f;border:0;color:#100b08;font-weight:700}section{padding:23px;background:#1a1c21;border:1px solid #27292d;border-radius:16px;margin:16px 0}
 .alert{background:#283139;padding:12px 20px;border-radius:10px;overflow-wrap:anywhere}.err{color:#ffaba5}.ok{color:#a2e5b9}
 label{display:block}label input:not([type=checkbox]),select{display:block;width:100%;margin-top:6px}
 .row label{flex:1 1 178px}details{margin:16px 0}#picks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));max-height:270px;overflow:auto;margin:14px 0}
-#picks label{padding:6px}input[type=checkbox]{accent-color:#ff723e}#rows article{border-top:1px solid #343538;padding:14px 0}
+#picks label{padding:6px}input[type=checkbox]{accent-color:#ff753f}#rows article{border-top:1px solid #343538;padding:14px 0}
 #rows article div{overflow-wrap:anywhere}video,canvas{width:100%;max-height:300px;object-fit:contain;background:#000}
 #result input,#cosUrl{width:100%}#result{margin-top:14px}#mode{font-size:13px}#clipTime{width:100%}
+
+:root{color-scheme:dark}
+a{text-decoration:none}
+.wrap{margin:26px auto;padding:0 10px}
+header{padding-bottom:24px;border-color:#2a2c32}
+header a{display:flex;align-items:center;gap:10px;color:#f4f5f7}
+header strong{font:750 21px Arial,sans-serif;letter-spacing:-.8px}
+.toolsNav{display:flex;align-items:center;gap:22px;margin:24px 0 14px}
+.toolsNav a{color:#a4a7b0;font-weight:600;font-size:20px;padding:7px 0;border-bottom:2px solid transparent}
+.toolsNav a[aria-current]{color:white;border-color:#ff753f}
+#logout{margin-left:auto}#logout,#refresh,#rows button{font-size:13px;padding:7px 13px}
+#rows strong{font-size:15px;overflow-wrap:anywhere}#rows small{display:block;margin-top:6px}
+#rows article:last-child{padding-bottom:2px}
+#mode,#statsHint,#uploadHint{font-size:13px;margin:12px 0}
+input[type=range]{accent-color:#ff753f}
+#clip{width:100%;padding:22px;border:1px dashed #494c57}
+#clip::file-selector-button{border:0;background:#ff753f;color:#190e09;padding:10px 14px;border-radius:8px;margin-right:14px;cursor:pointer;font-weight:650}
+#clipPlayer{margin-top:18px;max-height:48vh;border-radius:10px}
+#clipTime{padding:0;margin:15px 0}
+#cosUrl,#copyLink{margin-top:12px}
+@media(max-width:560px){
+ .wrap{padding:0 7px}.toolsNav{gap:16px}.toolsNav a{font-size:17px}
+ section{padding:18px}#logout{padding:6px 9px}header strong{font-size:19px}
+}
 </style>
 </head><body><main class="wrap">
-<header><h1>作品集管理</h1><a href="/admin/">返回内容后台 ↗</a></header>
+<header>
+  <a href="/admin/"><svg width="32" height="26" viewBox="0 0 36 26" fill="#ff753f" aria-hidden="true"><path d="M0 25 8 1h8L8 25zm12 0 8-24h8l-8 24zm14-5 4-14 6 7z"/></svg><strong>ZP Studio</strong></a>
+  <a href="/admin/">← 返回作品库</a>
+</header>
 <div id="alertBox" role="status"></div>
 <section id="loginView"><h2>管理员登录</h2><p>使用仓库管理员账号管理访客权限、查看统计和准备视频素材。</p>
 <button id="loginBtn" class="primary">使用 GitHub 登录</button></section>
 <div id="mainView" style="display:none">
-<div class="row"><p id="mode"></p><button id="logout">退出管理</button></div>
+<nav class="toolsNav" aria-label="站点管理">
+  <a href="#visitors">访客与统计</a><a href="#video">视频助手</a>
+  <button id="logout">退出登录</button>
+</nav>
+<div id="visitorTools"><p id="mode"></p>
 <section><h2>创建访客链接</h2>
 <form id="create">
 <div class="row">
@@ -42,7 +73,8 @@ label{display:block}label input:not([type=checkbox]),select{display:block;width:
 </section>
 <section><div class="row"><h2>访客链接与浏览统计</h2><button id="refresh">刷新</button></div>
 <p id="statsHint"></p><div id="rows"></div></section>
-<section><h2>视频素材助手</h2><p>选择本地 MP4 读取时长，拖动进度条选择封面。下载封面后可在内容后台上传。</p>
+</div>
+<section id="videoTools" hidden><h2>视频素材助手</h2><p>选择本地 MP4，拖动进度条截取封面。下载后，在作品库中打开对应作品并上传封面。</p>
 <input id="clip" type="file" accept="video/mp4"><div id="editor" hidden>
 <video muted playsinline id="clipPlayer"></video><input id="clipTime" type="range" aria-label="封面时间" min="0" step="0.05">
 <div class="row"><span id="duration"></span><button id="capture">下载 WebP 封面</button><button id="upload" hidden>上传视频至 COS</button></div>
@@ -78,9 +110,22 @@ label{display:block}label input:not([type=checkbox]),select{display:block;width:
         mainView.style.display = "none";
       }
 
+      function switchTool() {
+        const video = location.hash === "#video";
+        $("visitorTools").hidden = video;
+        $("videoTools").hidden = !video;
+        if (!video) $("clipPlayer").pause();
+        document.querySelectorAll(".toolsNav a").forEach(a => {
+          if (a.hash === (video ? "#video" : "#visitors")) a.setAttribute("aria-current","page");
+          else a.removeAttribute("aria-current");
+        });
+      }
+      window.addEventListener("hashchange", switchTool);
+
       function showMain() {
         loginView.style.display = "none";
         mainView.style.display = "block";
+        switchTool();
       }
 
       /* ---------- OAuth：复用 /api/auth → GitHub → /api/callback 弹窗协议 ---------- */
