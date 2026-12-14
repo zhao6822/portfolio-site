@@ -164,6 +164,88 @@ function buildAutoCoverSvg(work, index) {
   return parts.join("\n");
 }
 
+// 缩略图按原图内容命名。普通构建只使用已有文件，不依赖图片工具。
+const optimizeCovers = process.argv.includes("--optimize-covers");
+const previewDir = path.join(ROOT, "assets", "previews");
+
+// 现有素材中有剪辑软件截图。仅对这些原图的指纹截取预览监视器，换图后自动失效。
+const editorFrames = {
+  "540a5fef7d2fe111": [524,244,1471,164],
+  ...Object.fromEntries(["2b846af6d820cb6c","ae28df590a28b496","4dc2952457d44f73",
+    "3bcdfe211125aa13","50aea5a850be6beb","9e5f1ac9366653aa","d7248ca14e5f76b1",
+    "507d8d50ea05e9f7","a3e2507b83e4501b"].map(key => [key,[524,320,1471,133]])),
+  ...Object.fromEntries(["62525b21c404e1f2","9f37fedea0e56ffc","5e9ded378f382f01",
+    "cdc516da973cceba","e2ace13bc1e43314","f3f9d8f4ad5863d7","874704c335f5e15b"]
+    .map(key => [key,[180,320,1820,126]])),
+  "3cefa4f6e7048db3": [520,292,1450,135],
+  "9e8ae2f99764e8d3": [428,244,1450,136]
+};
+
+function addCoverSizes(work) {
+  delete work.coverSizes;
+  delete work.coverRatio;
+  const relative = String(work.cover || "").replace(/^\//, "");
+  if (!/^assets\/(uploads|covers)\/[^/\\]+\.png$/i.test(relative)) return;
+  const file = path.join(ROOT, relative);
+  if (!fs.existsSync(file)) return;
+  const png = fs.readFileSync(file);
+  if (png.length < 24 || png.toString("ascii", 1, 4) !== "PNG") return;
+  const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
+  if (!width || !height) return;
+
+  const hash = require("crypto").createHash("sha256").update(png).digest("hex").slice(0, 16);
+  const frame = editorFrames[hash];
+  const [previewWidth, previewHeight, x, y] = frame || [width, height];
+  const crop = frame ? ["-crop", previewWidth+"x"+previewHeight+"+"+x+"+"+y, "+repage"] : [];
+  const sizes = [];
+  for (const target of [480, 1280]) {
+    const w = Math.min(target, previewWidth);
+    const name = hash + (frame ? "-frame-" : "-") + w + ".webp";
+    const output = path.join(previewDir, name);
+    if (optimizeCovers && !fs.existsSync(output)) {
+      fs.mkdirSync(previewDir, { recursive: true });
+      const bytes = require("child_process").execFileSync("magick", [
+        "png:-", ...crop, "-resize", w + "x>", "-strip", "-quality", "81", "webp:-"
+      ], { input: png, maxBuffer: 8 * 1024 * 1024 });
+      fs.writeFileSync(output, bytes);
+    }
+    if (fs.existsSync(output)) sizes.push("assets/previews/" + name + " " + w + "w");
+    if (w === previewWidth) break;
+  }
+  work.coverRatio = sizes.length ? previewWidth / previewHeight : width / height;
+  if (sizes.length) work.coverSizes = sizes.join(", ");
+}
+
+const ids = new Set();
+for (const work of data.works) {
+  if (!work || !/^[a-zA-Z0-9_-]+$/.test(work.id || "") || ids.has(work.id)) {
+    fail("作品标识缺失、重复或格式不正确：" + (work && work.id));
+  }
+  ids.add(work.id);
+  if (work.video && work.video.url) {
+    const value = String(work.video.url).trim();
+    const embedded = /^<iframe\b[^>]*\bsrc=["']([^"']+)["']/i.exec(value);
+    if (!/^(https?:\/\/|\/\/|\/?assets\/videos\/)/i.test(embedded ? embedded[1] : value)) {
+      fail(work.id + " 的视频地址需要使用 HTTPS 或站内视频路径");
+    }
+  }
+  if (work.deliveredAt && !/^\d{4}-(0[1-9]|1[0-2])$/.test(work.deliveredAt)) {
+    fail(work.id + " 的交付日期应为 YYYY-MM");
+  }
+}
+// 分类选项与站点数据同步，已使用的值在作品重新归类之前仍可选。
+const configPath = path.join(ROOT, "admin", "config.yml");
+if (fs.existsSync(configPath)) {
+  const options = [...new Set(data.categories.concat(data.works.map(work => work.category)).filter(Boolean))];
+  const config = fs.readFileSync(configPath, "utf8");
+  const updated = config.replace(/(name: category\s+widget: select\s+required: false\s+options: )\[[^\n]*\]/,
+    (_, start) => start + JSON.stringify(options));
+  if (updated !== config) fs.writeFileSync(configPath, updated);
+}
+data.works = data.works.filter(work => !work.hidden);
+data.works.forEach(addCoverSizes);
+if (data.profile.showreel) addCoverSizes(data.profile.showreel);
+
 /* 遍历作品：为缺失封面的作品生成自动封面，并回写 cover 字段 */
 var autoCovers = [];
 fs.mkdirSync(COVERS_DIR, { recursive: true });
@@ -180,38 +262,14 @@ if (autoCovers.length) {
   console.log("[build] 自动封面生成：" + autoCovers.length + " 张（" + autoCovers.join("、") + "）");
 }
 
-/* =====================================================================
- *  访问门：生成 access.json
- * ---------------------------------------------------------------------
- *  作用：读取 content/data.json 的 site.accessCodes（访客临时码数组），
- *        写入站点根目录 access.json，供 Cloudflare Pages Functions
- *        （functions/_middleware.js）运行时读取比对，用于拦截未授权
- *        的页面 HTML 请求。
- *  说明：管理员钥匙不写入仓库（由 Cloudflare 环境变量 OWNER_KEY 提供，
- *        中间件直接读取 env.OWNER_KEY 比对）。site.accessCodes 缺失时
- *        跳过生成并给出警告，不影响其余构建。
- * ===================================================================== */
-
-var ACCESS_TARGET = path.join(ROOT, "access.json");
-var siteAccessCodes = Array.isArray(data.site && data.site.accessCodes)
-  ? data.site.accessCodes
-      .filter(function (code) {
-        return typeof code === "string" && code.trim().length > 0;
-      })
-      .map(function (code) {
-        return code.trim();
-      })
-  : [];
-
-if (siteAccessCodes.length > 0) {
-  fs.writeFileSync(
-    ACCESS_TARGET,
-    JSON.stringify({ accessCodes: siteAccessCodes }, null, 2) + "\n",
-    "utf8"
-  );
-  console.log("[build] 访问门：access.json 已生成（访客码 " + siteAccessCodes.length + " 个）");
-} else {
-  console.warn("[build] 访问门：content/data.json 未配置 site.accessCodes，跳过生成 access.json");
+// access.json 由访客后台单独维护，构建不得回写它。
+if (data.site && data.site.accessCodes) fail("请先将访客码迁移到独立的权限存储。");
+const accessFile = path.join(ROOT, "access.json");
+if (fs.existsSync(accessFile)) {
+  const permissions = JSON.parse(fs.readFileSync(accessFile, "utf8"));
+  if (!Array.isArray(permissions.links) || permissions.links.some(link => !/^[a-f0-9]{64}$/.test(link.digest))) {
+    fail("访客权限文件格式错误。");
+  }
 }
 
 const banner = [
@@ -226,7 +284,14 @@ const banner = [
   ""
 ].join("\n");
 
-const output = banner + "window.PORTFOLIO_DATA = " + JSON.stringify(data, null, 2) + ";\n";
+// 仅输出展示字段，避免把 site 中的权限和备注交给浏览器。
+const publicData = {
+  profile: data.profile,
+  categories: data.categories,
+  works: data.works,
+  share: data.share
+};
+const output = banner + "window.PORTFOLIO_DATA = " + JSON.stringify(publicData, null, 2) + ";\n";
 
 fs.mkdirSync(path.dirname(TARGET), { recursive: true });
 fs.writeFileSync(TARGET, output, "utf8");

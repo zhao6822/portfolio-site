@@ -25,7 +25,7 @@
   -->
   <noscript>本后台需要启用 JavaScript 才能使用，请在浏览器中开启后刷新页面。</noscript>
   <!-- 访客链接管理入口：悬浮按钮，始终可见，点击在新窗口打开管理页 -->
-  <a id="links-entry" href="/admin/links/" target="_blank" rel="noopener">访客链接管理</a>
+  <a id="links-entry" href="/admin/links/" target="_blank" rel="noopener">访客与视频管理</a>
   <style>
     #links-entry {
       position: fixed;
@@ -45,8 +45,8 @@
   <script type="module">
     // Sveltia CMS 官方发行文件；主源失败时自动切换备用源，提升加载成功率
     const CDN_SOURCES = [
-      "https://unpkg.com/@sveltia/cms/dist/sveltia-cms.js",
-      "https://cdn.jsdelivr.net/npm/@sveltia/cms/dist/sveltia-cms.js"
+      "https://unpkg.com/@sveltia/cms@5.7.5/dist/sveltia-cms.js",
+      "https://cdn.jsdelivr.net/npm/@sveltia/cms@5.7.5/dist/sveltia-cms.js"
     ];
 
     function showError(text) {

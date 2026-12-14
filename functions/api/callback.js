@@ -102,7 +102,7 @@ function resultPage(token, errorMessage) {
     : JSON.stringify({ token: token, provider: PROVIDER });
 
   // 作为 JS 源码字面量注入，避免引号/特殊字符破坏脚本
-  const payloadLiteral = JSON.stringify(payload);
+  const payloadLiteral = JSON.stringify(payload).replace(/</g, "\\u003c");
   const status = isError ? "error" : "success";
 
   const html = `<!DOCTYPE html>
@@ -122,13 +122,9 @@ function resultPage(token, errorMessage) {
       var message = "authorization:" + provider + ":" + status + ":" + payload;
 
       function receiveMessage(event) {
-        // 只在收到 opener 的握手请求后回传结果
+        if (event.origin !== window.location.origin || event.source !== window.opener) return;
         if (event.data === "authorizing:" + provider) {
-          try {
-            window.opener.postMessage(message, event.origin);
-          } catch (e) {
-            window.opener.postMessage(message, "*");
-          }
+          window.opener.postMessage(message, window.location.origin);
           window.removeEventListener("message", receiveMessage, false);
           setTimeout(function () { window.close(); }, 300);
         }
@@ -137,9 +133,9 @@ function resultPage(token, errorMessage) {
       window.addEventListener("message", receiveMessage, false);
       // 主动发起握手（部分浏览器会先丢弃一次消息，因此同时做一次延迟重发）
       if (window.opener) {
-        window.opener.postMessage("authorizing:" + provider, "*");
+        window.opener.postMessage("authorizing:" + provider, window.location.origin);
         setTimeout(function () {
-          window.opener.postMessage("authorizing:" + provider, "*");
+          window.opener.postMessage("authorizing:" + provider, window.location.origin);
         }, 500);
       }
     })();

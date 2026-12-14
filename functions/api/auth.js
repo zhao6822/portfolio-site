@@ -39,7 +39,8 @@ export async function onRequestGet({ request, env }) {
   const authorizeUrl = new URL("https://github.com/login/oauth/authorize");
   authorizeUrl.searchParams.set("client_id", clientId);
   authorizeUrl.searchParams.set("redirect_uri", redirectUri);
-  authorizeUrl.searchParams.set("scope", "repo"); // 需要有仓库读写权限才能提交编辑
+  // 公开仓库可设置 GITHUB_OAUTH_SCOPE=public_repo。私有仓库保留原有授权。
+  authorizeUrl.searchParams.set("scope", env.GITHUB_OAUTH_SCOPE === "public_repo" ? "public_repo" : "repo");
   authorizeUrl.searchParams.set("state", state);
   authorizeUrl.searchParams.set("allow_signup", "true");
 

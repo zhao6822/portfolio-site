@@ -32,8 +32,6 @@ backend:
 # 站点地址：后台「查看站点」按钮的跳转目标
 site_url: "https://portfolio-site-7i5.pages.dev"
 
-# 后台界面语言：简体中文
-locale: zh_Hans
 
 # 保存方式：手动保存（不做自动发布，避免误触即上线）
 publish_mode: simple
@@ -55,7 +53,6 @@ collections:
     description: >-
       修改后点「保存」即自动提交到 GitHub，Cloudflare Pages 会自动重新构建
       （执行 node build.js 生成 assets/js/data.js）并发布，通常 1 分钟内生效。
-    delete: false
     files:
       - name: data
         label: 全站数据
@@ -67,7 +64,7 @@ collections:
             widget: list
             label_singular: 作品
             summary: "{{fields.title}}"
-            hint: "每件作品折叠成一行显示，点标题即可展开填写；拖动手柄可调整顺序。前台按「交付时间」倒序展示，与这里的排列顺序无关。"
+            hint: "每件作品折叠成一行显示，点标题即可展开填写；按排序值从小到大展示，排序值相同时采用列表顺序。时间线按交付时间展示。"
             fields:
               - label: 作品标题
                 name: title
@@ -77,6 +74,9 @@ collections:
                 name: id
                 widget: string
                 hint: "必填。英文小写字母 + 短横线，作品之间不可重复，如 auto-brand-film。详情页链接 project.html?id=xxx 依赖它，留空会导致作品详情页打不开"
+              - { label: 首页精选, name: featured, widget: boolean, default: false, required: false, hint: "排序靠前的三个精选作品进入首页轮播" }
+              - { label: 暂不展示, name: hidden, widget: boolean, default: false, required: false }
+              - { label: 排序值, name: priority, widget: number, min: 1, required: false, hint: "数字越小越靠前，留空排在后面" }
               - label: 客户 / 品牌
                 name: client
                 widget: string
@@ -86,8 +86,8 @@ collections:
                 name: category
                 widget: select
                 required: false
-                options: ["商业广告", "品牌内容", "电商", "短视频", "纪录片", "MV", "混剪", "短剧", "Ai剧"]
-                hint: "从下拉中选择，避免手填出现错别字。下拉选项需与「作品类型（首页筛选按钮）」保持一致；如需新增类型，请在本文档 works → category → options 中同步添加"
+                options: ["Ai剧","短剧","混剪","商业广告","短视频"]
+                hint: "新增类型请先修改作品类型列表，发布后刷新后台。"
               - label: 交付时间
                 name: deliveredAt
                 widget: datetime
@@ -95,7 +95,7 @@ collections:
                 date_format: "YYYY-MM"
                 time_format: false
                 format: "YYYY-MM"
-                hint: "点输入框右侧图标选择年月即可，无需手打；前台首页与时间线按此时间倒序排列"
+                hint: "点输入框右侧图标选择年月即可，无需手打；时间线按此时间倒序排列"
               - label: 成片时长
                 name: duration
                 widget: string
@@ -132,13 +132,13 @@ collections:
                     required: false
                     options:
                       - { label: "外链嵌播（B站 / Vimeo / YouTube）", value: "iframe" }
-                      - { label: "站内视频文件（assets/videos 下的 mp4）", value: "file" }
-                    hint: "B站 / YouTube 选第一项；已把视频放进仓库 assets/videos/ 的选第二项"
+                      - { label: "视频文件（腾讯云 COS 或本地 MP4）", value: "file" }
+                    hint: "B站 / YouTube 选第一项；直链 MP4 选第二项"
                   - label: 视频地址
                     name: url
                     widget: string
                     required: false
-                    hint: "第一项填嵌播地址（B站播放器地址或 YouTube 链接）；第二项填 assets/videos/xxx.mp4"
+                    hint: "第一项填嵌播地址（B站播放器地址或 YouTube 链接）；第二项填 COS 视频地址或 assets/videos/xxx.mp4"
               - label: 一句话成果
                 name: summary
                 widget: text
@@ -210,7 +210,7 @@ collections:
             widget: list
             label_singular: 作品类型
             required: false
-            hint: "这里每一项会变成首页的一个筛选按钮，建议不超过 8 个。名称需与每件作品「作品类型」的下拉选项完全一致，否则筛选不到；新增类型时请同时更新本文档 works → category → options"
+            hint: "发布后自动同步后台下拉选项。已有作品的类型会保留，首页仅显示当前访客能看到的分类。"
             field: { label: 类型名称, name: category, widget: string, required: false, hint: "如：商业广告" }
 
           # ============ ④ 个人信息与主页内容（改动较少，默认折叠） ============
@@ -234,6 +234,7 @@ collections:
                 widget: object
                 collapsed: true
                 fields:
+                  - { label: 启用首页合集, name: enabled, widget: boolean, default: false, required: false, hint: "替换示例链接与封面后开启。关闭时展示精选作品。" }
                   - { label: 标题, name: title, widget: string, required: false, hint: "显示在首页主视觉区的大标题，如「2025 精选合辑」" }
                   - { label: 副标题, name: subtitle, widget: string, required: false, hint: "标题下一行的小字，如「Brand Film · Commercial」" }
                   - { label: 片长, name: duration, widget: string, required: false, hint: "如 1:30；没有可留空" }
@@ -259,13 +260,13 @@ collections:
                         required: false
                         options:
                           - { label: "外链嵌播（B站 / Vimeo / YouTube）", value: "iframe" }
-                          - { label: "站内视频文件（assets/videos 下的 mp4）", value: "file" }
-                        hint: "B站 / YouTube 选第一项；已把视频放进仓库 assets/videos/ 的选第二项"
+                          - { label: "视频文件（腾讯云 COS 或本地 MP4）", value: "file" }
+                        hint: "B站 / YouTube 选第一项；直链 MP4 选第二项"
                       - label: 视频地址
                         name: url
                         widget: string
                         required: false
-                        hint: "第一项填嵌播地址（B站播放器地址或 YouTube 链接）；第二项填 assets/videos/xxx.mp4"
+                        hint: "第一项填嵌播地址（B站播放器地址或 YouTube 链接）；第二项填 COS 视频地址或 assets/videos/xxx.mp4"
 
               - label: 擅长方向与风格
                 name: strengths

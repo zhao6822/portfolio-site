@@ -1,126 +1,42 @@
-/**
- * /api/links —— 访客链接管理接口（仅后台 /admin/links 页面调用）
- * ---------------------------------------------------------------------
- *  路径映射：functions/api/links.js → https://站点域名/api/links
- *
- *  鉴权（复用现有 GitHub OAuth，服务端不存 token）：
- *    · 页面通过 /api/auth → GitHub → /api/callback 弹窗流程拿到 access_token
- *      （scope=repo），保存在浏览器 sessionStorage；
- *    · 每次请求带  Authorization: Bearer <token>；
- *    · 本函数用该 token 调 GitHub API 校验身份（GET /user 成功且 login 为
- *      仓库 owner），再用同一 token 调 Contents API 读写仓库。
- *    · 未带 / 无效 token 一律 401，绝不会把访客码列表暴露给未登录者。
- *
- *  接口：
- *    GET  /api/links                          → { ok, codes: [{code, url, createdAt, status, note}] }
- *    POST /api/links  {action:"generate"}     → { ok, code, url, commit }
- *    POST /api/links  {action:"custom", code:"XXXX"} → { ok, code, url, commit }
- *    POST /api/links  {action:"revoke", code:"XXXX"} → { ok, revoked, commit }
- *
- *  custom（自定义访客码）：校验 4-16 位、仅字母数字，自动转大写，且不与现有
- *  有效码重复；通过校验后写入 site.accessCodes 与 accessCodeMeta 并提交推送。
- *
- *  数据流：直接修改 content/data.json 的 site.accessCodes（数组）并新增/更新
- *          site.accessCodeMeta（code → {createdAt, status, note}）记录，然后
- *          通过 GitHub Contents API（PUT）提交推送到 main 分支。
- *          Cloudflare Pages 检测到 main 新提交后自动构建（约 1-2 分钟），
- *          build.js 读取新的 accessCodes 重新生成 access.json 生效。
- *          注意：OWNER_KEY（管理员钥匙）是 Cloudflare 环境变量，本接口完全不触碰。
- * ---------------------------------------------------------------------
- */
+import { REPO, verifyOwner, ghApi, base64ToUtf8, utf8ToBase64 } from "../../lib/github.js";
+import { digest, portfolio, useDatabase, databaseLinks } from "../../lib/portfolio.js";
 
-const REPO = "zhao6822/portfolio-site"; // 仓库 owner/name，与 admin/config.yml 一致
+const DATA_PATH = "access.json";
 const BRANCH = "main";
-const DATA_PATH = "content/data.json";
 
-/* 生成码字符集：去掉易混淆的 0/O/1/I，32 个字符，8 位 → 32^8 ≈ 1.1e12 空间 */
-const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const CODE_LENGTH = 8;
-
-/* ---------- 工具：UTF-8 安全 base64 ---------- */
-function base64ToUtf8(b64) {
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return new TextDecoder("utf-8").decode(bytes);
-}
-
-function utf8ToBase64(text) {
-  const bytes = new TextEncoder().encode(text);
-  let bin = "";
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  return btoa(bin);
-}
-
-/* ---------- GitHub API 封装 ---------- */
-async function ghApi(path, token, options) {
-  const resp = await fetch("https://api.github.com" + path, {
-    method: options && options.method ? options.method : "GET",
-    headers: {
-      Authorization: "Bearer " + token,
-      Accept: "application/vnd.github+json",
-      "User-Agent": "portfolio-site-links-manager",
-      ...(options && options.body ? { "Content-Type": "application/json" } : {})
-    },
-    body: options && options.body ? JSON.stringify(options.body) : undefined
-  });
-  const text = await resp.text();
-  let json = null;
-  try {
-    json = text ? JSON.parse(text) : null;
-  } catch (err) {
-    json = null;
-  }
-  return { status: resp.status, json };
-}
-
-/* 校验 token：必须有效且属于仓库 owner */
-async function verifyOwner(token) {
-  const { status, json } = await ghApi("/user", token);
-  if (status !== 200 || !json || !json.login) return false;
-  const owner = REPO.split("/")[0];
-  return String(json.login).toLowerCase() === String(owner).toLowerCase();
-}
-
-/* 读取 data.json：返回 { sha, data } */
+/* 读取权限文件：返回 { sha, data } */
 async function fetchDataFile(token) {
   const { status, json } = await ghApi(
     "/repos/" + REPO + "/contents/" + DATA_PATH + "?ref=" + BRANCH,
     token
   );
   if (status !== 200 || !json || !json.content) {
-    throw new Error("读取 content/data.json 失败（HTTP " + status + "），请稍后重试");
+    throw new Error("读取 access.json 失败（HTTP " + status + "），请稍后重试");
   }
   let data;
   try {
     data = JSON.parse(base64ToUtf8(json.content));
   } catch (err) {
-    throw new Error("content/data.json 解析失败：文件可能被手动编辑损坏");
+    throw new Error("access.json 解析失败：文件可能被手动编辑损坏");
   }
   return { sha: json.sha, data: data };
 }
 
-/* 写入 data.json（Contents API 提交推送）；409 冲突时自动重试一次 */
-async function saveDataFile(token, data, message) {
-  const newJson = JSON.stringify(data, null, 2) + "\n";
-  const content = utf8ToBase64(newJson);
-
-  async function putWithSha(sha) {
-    return ghApi("/repos/" + REPO + "/contents/" + DATA_PATH, token, {
-      method: "PUT",
-      body: {
-        message: message,
-        content: content,
-        sha: sha,
-        branch: BRANCH
-      }
-    });
-  }
-
-  let resp = await putWithSha((await fetchDataFile(token)).sha);
+/* 仅更新本次读取的版本。若 CMS 已提交新内容，让用户刷新后再操作。 */
+async function saveDataFile(token, sha, data, message) {
+  const resp = await ghApi("/repos/" + REPO + "/contents/" + DATA_PATH, token, {
+    method: "PUT",
+    body: {
+      message,
+      content: utf8ToBase64(JSON.stringify(data, null, 2) + "\n"),
+      sha,
+      branch: BRANCH
+    }
+  });
   if (resp.status === 409) {
-    // 远端在此期间有新提交（如 Sveltia 后台保存），重新取 sha 再试一次
-    resp = await putWithSha((await fetchDataFile(token)).sha);
+    const error = new Error("内容已被其他操作更新，请刷新列表后重试。");
+    error.status = 409;
+    throw error;
   }
   if (resp.status !== 200 && resp.status !== 201) {
     const msg = resp.json && resp.json.message ? resp.json.message : "未知错误";
@@ -129,192 +45,65 @@ async function saveDataFile(token, data, message) {
   return resp.json && resp.json.commit ? resp.json.commit.sha : "";
 }
 
-/* 生成 8 位随机访客码（不与现有码重复） */
-function generateCode(existingCodes) {
-  const existing = new Set(
-    (existingCodes || []).map(function (c) {
-      return String(c).trim().toUpperCase();
-    })
-  );
-  for (let attempt = 0; attempt < 50; attempt++) {
-    let code = "";
-    for (let i = 0; i < CODE_LENGTH; i++) {
-      code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+function json(status, result) {
+  return Response.json(result, { status, headers: { "Cache-Control": "no-store" } });
+}
+
+async function handle({request, env}) {
+  const auth = request.headers.get("Authorization") || "";
+  const token = auth.startsWith("Bearer ") && auth.slice(7).trim();
+  if (!token || !(await verifyOwner(token))) return json(401, { error: "请使用仓库管理员账号登录" });
+  const db = useDatabase(env);
+  const origin = new URL(request.url).origin;
+  const file = db ? null : await fetchDataFile(token);
+  const links = db ? await databaseLinks(env) : file.data.links;
+  if (!Array.isArray(links)) throw new Error("访客配置格式无效");
+  const site = await portfolio(env, origin);
+  const works = site.works.map(({id,title}) => ({id,title}));
+  if (request.method === "GET") {
+    const stats = env.PORTFOLIO_DB
+      ? (await env.PORTFOLIO_DB.prepare("SELECT link_id, work_id, total FROM view_totals").all()).results
+      : null;
+    return json(200, { ok:true, db, stats, works, upload: Boolean(env.COS_HOST && env.COS_SECRET_ID && env.COS_SECRET_KEY),
+      links: links.map(({digest, ...info}) => info) });
+  }
+  const body = await request.json();
+  let code;
+  if (body.action === "revoke") {
+    const index = links.findIndex(l => l.id === body.id);
+    if (index < 0) return json(404, { error: "该链接已失效" });
+    if (db) await env.PORTFOLIO_DB.prepare("DELETE FROM visitor_links WHERE id=?").bind(body.id).run();
+    else links.splice(index, 1);
+  } else if (body.action === "generate" || body.action === "custom") {
+    const days = Number(body.days || 0);
+    if (!Number.isInteger(days) || days < 0 || days > 365) return json(400, {error:"有效期应在 0 至 365 天之间"});
+    const ids = body.works || [];
+    if (!Array.isArray(ids) || ids.some(id => !works.some(w => w.id === id)) || new Set(ids).size !== ids.length) {
+      return json(400, {error:"请检查所选作品"});
     }
-    if (!existing.has(code)) return code;
-  }
-  throw new Error("生成访客码失败：连续 50 次未得到唯一码，请重试");
+    code = body.action === "custom" ? String(body.code || "").trim().toUpperCase() :
+      crypto.randomUUID().replaceAll("-", "").toUpperCase();
+    if (!/^[A-Z0-9]{8,32}$/.test(code)) return json(400, {error:"自定义码需要 8 至 32 位字母或数字"});
+    const hash = await digest(code);
+    if (links.some(l => l.digest === hash)) return json(409, {error:"已使用该访问码，请更换"});
+    const link = {
+      id: crypto.randomUUID(), digest:hash, label:String(body.label || "").trim().slice(0,48) || "访客",
+      createdAt:new Date().toISOString(), expiresAt:days ? new Date(Date.now()+days*86400000).toISOString() : null, works:ids
+    };
+    if (db) {
+      await env.PORTFOLIO_DB.prepare("INSERT INTO visitor_links (id,digest,label,works,createdAt,expiresAt) VALUES(?,?,?,?,?,?)")
+        .bind(link.id, link.digest, link.label, JSON.stringify(ids), link.createdAt, link.expiresAt).run();
+    } else links.unshift(link);
+  } else return json(400, {error:"未知操作"});
+  if (!db) await saveDataFile(token, file.sha, {links}, "chore(access): 更新访客权限");
+  return json(200, {ok:true, url:code ? origin + "/?visit=" + code : undefined});
 }
 
-/* 规范化自定义访客码：转大写 + 校验长度 4-16、仅字母数字 */
-function normalizeCustomCode(raw) {
-  const code = String(raw || "").trim().toUpperCase();
-  if (code.length < 4 || code.length > 16) {
-    return { error: "自定义访客码长度需为 4-16 位（当前 " + code.length + " 位）" };
-  }
-  if (!/^[A-Z0-9]+$/.test(code)) {
-    return { error: "自定义访客码只能包含字母和数字（提交时自动转为大写）" };
-  }
-  return { code: code };
-}
-
-/* 组装当前有效访客码列表 */
-function buildCodeList(data, origin) {
-  const codes = Array.isArray(data.site && data.site.accessCodes)
-    ? data.site.accessCodes
-    : [];
-  const meta =
-    data.site && typeof data.site.accessCodeMeta === "object" && data.site.accessCodeMeta !== null
-      ? data.site.accessCodeMeta
-      : {};
-  return codes
-    .filter(function (code) {
-      return typeof code === "string" && code.trim().length > 0;
-    })
-    .map(function (code) {
-      code = code.trim();
-      const m = meta[code] || {};
-      return {
-        code: code,
-        url: origin + "/?visit=" + encodeURIComponent(code),
-        createdAt: m.createdAt || "",
-        status: m.status === "revoked" ? "revoked" : "active",
-        note: m.note || ""
-      };
-    });
-}
-
-function jsonResponse(status, payload) {
-  return new Response(JSON.stringify(payload), {
-    status: status,
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store"
-    }
-  });
-}
-
-/* ---------- GET：当前访客码列表 ---------- */
-export async function onRequestGet({ request, env }) {
-  const auth = (request.headers.get("Authorization") || "").trim();
-  const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
-  if (!token) {
-    return jsonResponse(401, { ok: false, error: "未登录：请先在管理页完成 GitHub 登录" });
-  }
-  const ownerOk = await verifyOwner(token);
-  if (!ownerOk) {
-    return jsonResponse(401, { ok: false, error: "登录状态无效或非仓库管理员，已拒绝访问" });
-  }
-
-  try {
-    const { data } = await fetchDataFile(token);
-    const origin = new URL(request.url).origin;
-    return jsonResponse(200, { ok: true, codes: buildCodeList(data, origin) });
-  } catch (err) {
-    return jsonResponse(500, { ok: false, error: err && err.message ? err.message : "读取失败" });
+export async function onRequestGet(context) {
+  try { return await handle(context); }
+  catch (err) {
+    if (err.status === 409) return json(409, {error:err.message});
+    return json(500, {error:"无法处理访客设置，请检查 GitHub 连接及数据库配置"});
   }
 }
-
-/* ---------- POST：生成 / 收回 ---------- */
-export async function onRequestPost({ request, env }) {
-  const auth = (request.headers.get("Authorization") || "").trim();
-  const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
-  if (!token) {
-    return jsonResponse(401, { ok: false, error: "未登录：请先在管理页完成 GitHub 登录" });
-  }
-  const ownerOk = await verifyOwner(token);
-  if (!ownerOk) {
-    return jsonResponse(401, { ok: false, error: "登录状态无效或非仓库管理员，已拒绝访问" });
-  }
-
-  let body;
-  try {
-    body = await request.json();
-  } catch (err) {
-    return jsonResponse(400, { ok: false, error: "请求体不是合法 JSON" });
-  }
-  const action = body && body.action;
-
-  if (action !== "generate" && action !== "custom" && action !== "revoke") {
-    return jsonResponse(400, { ok: false, error: "未知操作：action 仅支持 generate / custom / revoke" });
-  }
-
-  try {
-    const { data } = await fetchDataFile(token);
-    if (!data.site) data.site = {};
-    if (!Array.isArray(data.site.accessCodes)) data.site.accessCodes = [];
-    if (
-      typeof data.site.accessCodeMeta !== "object" ||
-      data.site.accessCodeMeta === null ||
-      Array.isArray(data.site.accessCodeMeta)
-    ) {
-      data.site.accessCodeMeta = {};
-    }
-    data.site.accessCodes = data.site.accessCodes.filter(function (code) {
-      return typeof code === "string" && code.trim().length > 0;
-    });
-
-    const origin = new URL(request.url).origin;
-    let result = {};
-
-    if (action === "generate") {
-      const code = generateCode(data.site.accessCodes);
-      data.site.accessCodes.push(code);
-      data.site.accessCodeMeta[code] = {
-        createdAt: new Date().toISOString(),
-        status: "active"
-      };
-      const message = "chore(access): 新增访客链接 " + code;
-      const commit = await saveDataFile(token, data, message);
-      result = { ok: true, code: code, url: origin + "/?visit=" + encodeURIComponent(code), commit: commit };
-    } else if (action === "custom") {
-      // 自定义访客码：规范化校验 → 查重 → 写入 accessCodes 与 accessCodeMeta → 提交推送
-      const norm = normalizeCustomCode(body && body.code);
-      if (norm.error) {
-        return jsonResponse(400, { ok: false, error: norm.error });
-      }
-      const code = norm.code;
-      const exists = data.site.accessCodes.some(function (c) {
-        return String(c).trim().toUpperCase() === code;
-      });
-      if (exists) {
-        return jsonResponse(409, { ok: false, error: "访客码 " + code + " 已在列表中，请换一个" });
-      }
-      data.site.accessCodes.push(code);
-      data.site.accessCodeMeta[code] = {
-        createdAt: new Date().toISOString(),
-        status: "active",
-        note: "自定义码"
-      };
-      const message = "chore(access): 新增自定义访客链接 " + code;
-      const commit = await saveDataFile(token, data, message);
-      result = { ok: true, code: code, url: origin + "/?visit=" + encodeURIComponent(code), commit: commit };
-    } else {
-      // revoke
-      const code = String((body && body.code) || "").trim().toUpperCase();
-      if (!code) {
-        return jsonResponse(400, { ok: false, error: "缺少要收回的访客码" });
-      }
-      const before = data.site.accessCodes.length;
-      data.site.accessCodes = data.site.accessCodes.filter(function (c) {
-        return String(c).trim().toUpperCase() !== code;
-      });
-      if (data.site.accessCodes.length === before) {
-        return jsonResponse(404, { ok: false, error: "访客码 " + code + " 不存在或已收回" });
-      }
-      const prevMeta = data.site.accessCodeMeta[code] || {};
-      data.site.accessCodeMeta[code] = {
-        createdAt: prevMeta.createdAt || "",
-        status: "revoked",
-        note: prevMeta.note || ""
-      };
-      const message = "chore(access): 收回访客链接 " + code;
-      const commit = await saveDataFile(token, data, message);
-      result = { ok: true, revoked: code, commit: commit };
-    }
-
-    return jsonResponse(200, result);
-  } catch (err) {
-    return jsonResponse(500, { ok: false, error: err && err.message ? err.message : "操作失败" });
-  }
-}
+export const onRequestPost = onRequestGet;

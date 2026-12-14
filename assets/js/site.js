@@ -49,71 +49,52 @@
     return parts[0] + "年" + parseInt(parts[1], 10) + "月";
   }
 
-  /* 按交付时间倒序（YYYY-MM 字符串可直接比较） */
   function sortedWorks() {
+    if (DATA.customOrder) return WORKS.slice();
     return WORKS.slice().sort(function (a, b) {
-      return String(b.deliveredAt).localeCompare(String(a.deliveredAt));
+      return (Number(a.priority) || Infinity) - (Number(b.priority) || Infinity);
     });
   }
 
   function getParam(name) {
-    var match = new RegExp("[?&]" + name + "=([^&#]*)").exec(global.location.search);
-    return match ? decodeURIComponent(match[1].replace(/\+/g, " ")) : "";
+    return new URLSearchParams(global.location.search).get(name) || "";
   }
-
-  /* 当前访问凭据（visit / owner 二选一）：进入页面后记住，用于站内跳转透传，
-     避免严格模式下每次跳转详情页 / 时间线都要重新输入访问码。
-     为空时（无凭据进入）不做任何透传。 */
-  var CRED = (function () {
-    var v = getParam("visit");
-    if (v) return "visit=" + encodeURIComponent(v);
-    var o = getParam("owner");
-    if (o) return "owner=" + encodeURIComponent(o);
-    return "";
-  })();
 
   function workUrl(id) {
-    return "project.html?id=" + encodeURIComponent(id) + (CRED ? "&" + CRED : "");
-  }
-
-  /* 站内页面链接透传凭据：给所有指向本站 .html 页面的相对链接追加当前凭据参数。
-     - 跳过外部链接（http://、//、mailto:、tel: 等）与页内锚点（#）；
-     - 已带 visit/owner 参数的链接不重复追加；
-     - 动态渲染产生的链接由 workUrl() 直接带参数，这里兜底处理静态与模板链接。 */
-  function decorateLinks() {
-    if (!CRED) return;
-    var links = document.querySelectorAll("a[href]");
-    Array.prototype.forEach.call(links, function (a) {
-      var href = a.getAttribute("href") || "";
-      if (!href || /^[a-z]+:/i.test(href) || href.indexOf("//") === 0 || href.charAt(0) === "#") return;
-      if (!/\.html($|\?)/i.test(href)) return;
-      if (/(^|[?&])(visit|owner)=/i.test(href)) return;
-      var sep = href.indexOf("?") >= 0 ? "&" : "?";
-      a.setAttribute("href", href + sep + CRED);
-    });
+    return "project.html?id=" + encodeURIComponent(id);
   }
 
   function linkTarget(url) {
     return /^https?:/i.test(String(url)) ? ' target="_blank" rel="noopener"' : "";
   }
 
+  function category(w) {
+    return w.category === "Ai剧" ? "AI 剧" : w.category || "未分类";
+  }
+
   function uniqueCategories() {
-    var list = CATEGORIES.slice();
-    WORKS.forEach(function (w) {
-      if (w.category && list.indexOf(w.category) === -1) list.push(w.category);
-    });
-    return list;
+    var actual = WORKS.map(category);
+    return CATEGORIES.map(function (c) { return category({ category:c }); }).concat(actual)
+      .filter(function (c,i,all) { return actual.indexOf(c) >= 0 && all.indexOf(c) === i; });
   }
 
   /* ---------------- 公共片段 ---------------- */
 
-  /* 封面：图片加载失败时露出渐变占位（.cover 自带渐变底） */
+  // WebP 缩略图不可用时回退至上传原图，最后保留渐变占位。
+  function coverImage(work, view) {
+    if (!work.cover) return "";
+    var sizes = view === "timeline" ? "(max-width: 760px) 240px, 168px" :
+      view === "player" ? "(max-width: 1160px) 100vw, 1112px" :
+      "(max-width: 760px) 100vw, (max-width: 1059px) 46vw, 354px";
+    var responsive = work.coverSizes ? ' sizes="' + sizes + '" srcset="' + esc(work.coverSizes) + '"' : "";
+    return '<img class="cover-img" alt="" decoding="async" ' +
+      (view === "player" ? 'fetchpriority="high"' : 'loading="lazy"') +
+      responsive + ' src="' + esc(work.cover) + '">';
+  }
+
   function coverHtml(work) {
     var grad = "grad-" + hashIndex(work.id || work.title, GRAD_COUNT);
-    var img = work.cover
-      ? '<img class="cover-img" src="' + esc(work.cover) + '" alt="' + esc(work.title) +
-        '" loading="lazy" onerror="this.style.display=\'none\'">'
-      : "";
+    var img = coverImage(work, "grid");
 
     return '<div class="cover ' + grad + '">' +
       '<div class="cover-fallback">' +
@@ -126,33 +107,13 @@
       "</div>";
   }
 
-  /* 播放器：点击封面后才注入 iframe / video */
-  function playerHtml(video, cover, key, title, hint) {
-    var type = video && video.type === "file" ? "file" : "iframe";
-    var url = video && video.url ? video.url : "";
-    var grad = "grad-" + hashIndex(key || title, GRAD_COUNT);
-    var img = cover
-      ? '<img class="cover-img" src="' + esc(cover) + '" alt="' + esc(title) +
-        '" onerror="this.style.display=\'none\'">'
-      : "";
-
-    return '<div class="player cover ' + grad + '" data-type="' + type + '" data-url="' + esc(url) +
-      '" data-title="' + esc(title) + '" role="button" tabindex="0" aria-label="播放视频">' +
-      '<div class="cover-fallback">' +
-        '<span class="cover-fallback-cat">' + esc(type === "file" ? "本地视频" : "在线播放") + "</span>" +
-        '<span class="cover-fallback-title">' + esc(title) + "</span>" +
-      "</div>" +
-      img +
+  function playerHtml(work) {
+    return '<button type="button" class="player cover grad-' + hashIndex(work.id, GRAD_COUNT) +
+      '" style="--ratio:' + (Number(work.coverRatio) || 16 / 9) + '" aria-label="播放作品 ' + esc(work.title) + '">' +
+      '<span class="cover-fallback"><span class="cover-fallback-title">' + esc(work.title) + "</span></span>" +
+      coverImage(work, "player") +
       '<span class="cover-play cover-play-lg" aria-hidden="true"></span>' +
-      '<span class="player-hint">' + esc(hint || "点击封面播放") + "</span>" +
-      "</div>";
-  }
-
-  function tagsHtml(items) {
-    if (!items || !items.length) return "";
-    return '<div class="tag-row">' + items.map(function (t) {
-      return '<span class="tag">' + esc(t) + "</span>";
-    }).join("") + "</div>";
+      '<span class="player-hint">播放作品</span></button>';
   }
 
   function chipsHtml(items) {
@@ -181,35 +142,89 @@
   }
 
   function workCardHtml(work) {
-    var roles = (work.roles || []).slice(0, 4).map(function (r) {
-      return '<span class="tag">' + esc(r) + "</span>";
-    }).join("");
+    return '<article class="work-card">' +
+      '<a class="work-cover-link" href="' + workUrl(work.id) + '" aria-label="播放作品 ' + esc(work.title) + '">' +
+        coverHtml(work) + '</a>' +
+      '<div class="work-body"><h3 class="work-title"><a href="' + workUrl(work.id) + '">' +
+        esc(work.title) + '</a></h3>' +
+      '<div class="work-cat">' + esc([category(work),work.client,work.deliveredAt].filter(Boolean).join("  ·  ")) +
+      '</div></div></article>';
+  }
 
-    return '<article class="work-card" data-cat="' + esc(work.category || "") + '">' +
-      '<a class="work-cover-link" href="' + workUrl(work.id) + '" aria-label="' + esc(work.title) + '">' +
-        coverHtml(work) +
-      "</a>" +
-      '<div class="work-body">' +
-        '<div class="work-cat">' + esc(work.category || "") + "</div>" +
-        '<h3 class="work-title"><a href="' + workUrl(work.id) + '">' + esc(work.title) + "</a></h3>" +
-        '<ul class="work-meta">' +
-          "<li><span>客户</span>" + esc(work.client || "—") + "</li>" +
-          "<li><span>类型</span>" + esc(work.category || "—") + "</li>" +
-          "<li><span>片长</span>" + esc(work.duration || "—") + "</li>" +
-          "<li><span>交付</span>" + formatMonth(work.deliveredAt) + "</li>" +
-        "</ul>" +
-        (roles ? '<div class="tag-row">' + roles + "</div>" : "") +
-        '<p class="work-summary">' + esc(work.summary) + "</p>" +
-        '<div class="work-foot"><a href="' + workUrl(work.id) + '">查看作品详情 →</a></div>' +
-      "</div>" +
-      "</article>";
+  function spotlight(list) {
+    var slides = DATA.customOrder ? list.slice(0,3) : list.filter(function (w) { return w.featured; }).slice(0, 3);
+    if (!slides.length) slides = list.slice(0, 3);
+    var reel = PROFILE.showreel;
+    if (reel && reel.enabled && reel.video && reel.video.url) {
+      slides.unshift(Object.assign({}, reel, { id: "__showreel", title: reel.title || "个人合集" }));
+    }
+    var copy = $("heroCopy");
+    var tagline = esc(PROFILE.tagline || PROFILE.name).replace("，", "，<br>");
+    copy.innerHTML = '<div class="eyebrow">' + esc(PROFILE.name) + ' &nbsp; / &nbsp; ' +
+      esc((PROFILE.title || "").replace("Ai", "AI ")) + '</div><h1>' + tagline + '</h1>' +
+      '<div class="hero-actions">' +
+      (slides.length ? '<button class="btn btn-primary" id="watch"><i></i>播放精选</button>' : '') +
+      '<a class="btn btn-ghost" href="#works">浏览作品 <span>↓</span></a></div>';
+    if (!slides.length) {
+      document.querySelector(".spotlight").hidden = true;
+      return;
+    }
+    var pos = 0;
+    function show(index) {
+      pos = (index + slides.length) % slides.length;
+      var w = slides[pos];
+      $("heroMedia").innerHTML = coverImage(w, "player");
+      $("spotTitle").textContent = w.title;
+      $("spotTitle").href = w.id === "__showreel" ? "#works" : workUrl(w.id);
+      $("watch").lastChild.nodeValue = w.id === "__showreel" ? "播放合集" : "播放精选";
+      $("spotCount").innerHTML = '<b>' + String(pos + 1).padStart(2, "0") + '</b> / ' + String(slides.length).padStart(2, "0");
+    }
+    $("spotPrev").onclick = function () { show(pos - 1); };
+    $("spotNext").onclick = function () { show(pos + 1); };
+    if (slides.length === 1) document.querySelector(".slide-controls").hidden = true;
+    $("watch").onclick = function () {
+      global.PortfolioPlayer.gallery(slides, pos, function (id) {
+        return id === "__showreel" ? "#works" : workUrl(id);
+      });
+    };
+    $("spotTitle").onclick = function (e) {
+      if (slides[pos].id === "__showreel") { e.preventDefault(); $("watch").click(); }
+    };
+    show(0);
+  }
+
+  function contact() {
+    var rows = [["微信",PROFILE.wechat],["邮箱",PROFILE.email],["电话",PROFILE.phone]];
+    var box = $("contact");
+    box.innerHTML = '<div><div class="eyebrow">CONTACT</div><h2>联系合作</h2>' +
+      '<p>' + esc([PROFILE.location,PROFILE.title].filter(Boolean).join(" · ")) + '</p></div>' +
+      '<div class="connect-card">' + rows.filter(function (r) { return r[1]; }).map(function (r) {
+        return '<div class="connect-row"><span class="connect-label">' + r[0] + '</span>' +
+          '<span class="connect-value">' + esc(r[1]) + '</span>' +
+          '<button type="button" class="connect-copy">复制</button></div>';
+      }).join("") + '</div>';
+    box.addEventListener("click", function (e) {
+      var btn = e.target.closest(".connect-copy");
+      if (!btn) return;
+      var value = btn.previousElementSibling;
+      function manual() {
+        var range = document.createRange();
+        range.selectNodeContents(value);
+        global.getSelection().removeAllRanges();
+        global.getSelection().addRange(range);
+        btn.textContent = "请手动复制";
+      }
+      if (navigator.clipboard) navigator.clipboard.writeText(value.textContent).then(function () {
+        btn.textContent = "已复制";
+      }, manual);
+      else manual();
+      setTimeout(function () { btn.textContent = "复制"; }, 2000);
+    });
   }
 
   function renderBrand() {
     var name = PROFILE.name || "";
-    var mark = $("brandMark");
     var brand = $("brandName");
-    if (mark) mark.textContent = name.slice(0, 1) || "作";
     if (brand) brand.textContent = name || "作品集";
   }
 
@@ -217,76 +232,30 @@
     var el = $("footerText");
     if (el) {
       el.innerHTML = "&copy; " + new Date().getFullYear() + " " + esc(PROFILE.name || "") +
-        " · " + esc(PROFILE.title || "") + " · 静态站点，零依赖运行";
+        " · " + esc(PROFILE.title || "");
     }
   }
 
-  /* ---------------- 播放器懒加载 ---------------- */
-
-  /* 视频地址规范化：
-   *  - 兼容数据中误填「完整 iframe 标签」的情况（如 <iframe src="..."></iframe>），
-   *    自动提取其中的 src 作为真实播放地址，避免整串被当作相对 URL 导致 404 / 黑屏；
-   *  - 其余情况原样返回（纯 URL 或 // 协议相对地址均支持）；
-   *  - 空值 / 标签中无 src 时返回空串，由调用方展示「未配置视频源」提示。 */
-  function normalizeVideoUrl(raw) {
-    var s = String(raw || "").replace(/^\s+|\s+$/g, "");
-    if (!s) return "";
-    if (/^<iframe[\s>]/i.test(s)) {
-      var m = /src\s*=\s*["']([^"']+)["']/i.exec(s);
-      return m ? String(m[1]).replace(/^\s+|\s+$/g, "") : "";
-    }
-    return s;
-  }
-
-  function mountPlayer(box) {
-    if (!box || box.classList.contains("playing")) return;
-    var url = normalizeVideoUrl(box.getAttribute("data-url"));
-    var type = box.getAttribute("data-type");
-    var media;
-
-    if (!url) {
-      /* 未配置视频源：显示友好提示，避免静默无反应或黑屏 */
-      box.classList.add("playing");
-      box.insertAdjacentHTML("beforeend",
-        '<div class="player-media"><div class="player-empty">未配置视频源</div></div>');
-      return;
-    }
-
-    if (type === "file") {
-      media = '<video controls autoplay playsinline preload="auto" src="' + esc(url) + '"></video>' +
-        '<p class="player-note">若画面未出现，请确认文件已放入 assets/videos/ 目录</p>';
-    } else {
-      media = '<iframe src="' + esc(url) + '" title="' + esc(box.getAttribute("data-title") || "") +
-        '" frameborder="0" scrolling="no" allowfullscreen ' +
-        'allow="autoplay; fullscreen; picture-in-picture; encrypted-media"></iframe>';
-    }
-
-    box.classList.add("playing");
-    box.insertAdjacentHTML("beforeend", '<div class="player-media">' + media + "</div>");
-
-    var video = box.querySelector("video");
-    if (video) {
-      video.addEventListener("playing", function () {
-        var note = box.querySelector(".player-note");
-        if (note) note.style.display = "none";
-      });
-    }
-  }
-
-  function bindPlayers() {
-    document.addEventListener("click", function (e) {
-      var box = e.target.closest ? e.target.closest(".player") : null;
-      if (box) mountPlayer(box);
-    });
-
-    document.addEventListener("keydown", function (e) {
-      if (e.key !== "Enter" && e.key !== " ") return;
-      var box = e.target && e.target.classList && e.target.classList.contains("player") ? e.target : null;
-      if (box) {
-        e.preventDefault();
-        mountPlayer(box);
+  function bindCovers() {
+    document.addEventListener("error", function (event) {
+      var img = event.target;
+      if (!img.classList || !img.classList.contains("cover-img")) return;
+      if (img.hasAttribute("srcset")) img.removeAttribute("srcset");
+      else img.style.display = "none";
+    }, true);
+    document.addEventListener("load", function (event) {
+      var img = event.target;
+      if (!img.classList || !img.classList.contains("cover-img")) return;
+      var frame = img.closest(".cover");
+      if (!frame) return;
+      if (frame.classList.contains("player")) {
+        frame.style.setProperty("--ratio", img.naturalWidth / img.naturalHeight);
+      } else if (img.naturalWidth < img.naturalHeight) {
+        // 竖版构图完整保留，侧边使用同一张已加载图片柔化铺底。
+        frame.classList.add("portrait");
+        frame.style.setProperty("--poster", "url(" + JSON.stringify(img.currentSrc || img.src) + ")");
       }
-    });
+    }, true);
   }
 
   /* ---------------- 页面渲染 ---------------- */
@@ -295,152 +264,76 @@
 
     /* ---------- 首页：Showreel + 类型筛选 + 作品网格 ---------- */
     home: function () {
-      var heroCopy = $("heroCopy");
-      var heroMedia = $("heroMedia");
       var list = sortedWorks();
-      var cats = uniqueCategories();
-
-      if (heroCopy) {
-        var stats = [
-          { value: String(WORKS.length), label: "收录作品" },
-          { value: String(cats.length), label: "作品类型" },
-          { value: String((PROFILE.brands || []).length), label: "合作品牌" },
-          { value: PROFILE.years || "—", label: "从业经验" }
-        ];
-
-        heroCopy.innerHTML =
-          '<span class="hero-label">' + esc(PROFILE.title || "") + " · " + esc(PROFILE.location || "") + "</span>" +
-          "<h1>" + esc(PROFILE.name || "") + "</h1>" +
-          '<p class="hero-tagline">' + esc(PROFILE.tagline || "") + "</p>" +
-          '<p class="hero-bio">' + esc(PROFILE.bio || "") + "</p>" +
-          '<div class="hero-actions">' +
-            '<a class="btn btn-primary" href="#works">浏览全部作品</a>' +
-            '<a class="btn btn-about" href="about.html">关于我</a>' +
-          "</div>" +
-          '<div class="hero-stats">' + stats.map(function (s) {
-            return '<div class="stat"><span class="stat-value">' + esc(s.value) +
-              '</span><span class="stat-label">' + esc(s.label) + "</span></div>";
-          }).join("") + "</div>";
-      }
-
-
-      if (heroMedia) {
-        var pf = PROFILE;
-        var connect = "";
-        function contactRow(label, value) {
-          return '<div class="connect-row"><span class="connect-label">' + esc(label) + "</span>" +
-            '<span class="connect-value">' + esc(value) + "</span>" +
-            '<button type="button" class="connect-copy" data-copy="' + esc(value) + '">复制</button></div>';
-        }
-        if (pf.wechat) connect += contactRow("微信", pf.wechat);
-        if (pf.email) connect += contactRow("邮箱", pf.email);
-        if (pf.phone) connect += contactRow("电话", pf.phone);
-        if (pf.location) connect += contactRow("坐标", pf.location);
-        var links = (pf.links || []).filter(function (l) { return l && l.url; });
-        var linkHtml = links.map(function (l) {
-          return '<a class="connect-link" href="' + esc(l.url) + '" target="_blank" rel="noopener">' + esc(l.label || "我的主页") + "</a>";
-        }).join("");
-        heroMedia.innerHTML =
-          '<div class="connect-card">' +
-            '<div class="connect-head"><strong>和我建联</strong><span>有合作直接找我</span></div>' +
-            connect +
-            (linkHtml ? '<div class="connect-links">' + linkHtml + "</div>" : "") +
-          "</div>";
-        heroMedia.addEventListener("click", function (e) {
-          var btn = e.target.closest ? e.target.closest(".connect-copy") : null;
-          if (!btn) return;
-          var val = btn.getAttribute("data-copy") || "";
-          function done() {
-            var old = btn.textContent;
-            btn.textContent = "已复制";
-            setTimeout(function () { btn.textContent = old; }, 1600);
-          }
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(val).then(done, function () { done(); });
-          } else {
-            var ta = document.createElement("textarea");
-            ta.value = val;
-            ta.style.position = "fixed";
-            ta.style.opacity = "0";
-            document.body.appendChild(ta);
-            ta.select();
-            try { document.execCommand("copy"); } catch (err) {}
-            document.body.removeChild(ta);
-            done();
-          }
-        });
-      }
-
-      /* 类型筛选 */
+      spotlight(list);
+      contact();
       var bar = $("filterBar");
-      if (bar) {
-        var all = ["全部"].concat(cats);
-        bar.innerHTML = all.map(function (c, i) {
-          var count = c === "全部" ? WORKS.length : WORKS.filter(function (w) {
-            return w.category === c;
-          }).length;
-          return '<button type="button" class="filter-btn' + (i === 0 ? " active" : "") +
-            '" data-cat="' + esc(c) + '">' + esc(c) + '<em>' + count + "</em></button>";
-        }).join("");
-
-        bar.addEventListener("click", function (e) {
-          var btn = e.target.closest ? e.target.closest(".filter-btn") : null;
-          if (!btn) return;
-          var cat = btn.getAttribute("data-cat");
-          Array.prototype.forEach.call(bar.querySelectorAll(".filter-btn"), function (b) {
-            b.classList.toggle("active", b === btn);
-          });
-          renderGrid(cat);
+      var cats = ["全部"].concat(list.some(function (w) { return w.featured; }) ? ["精选"] : [], uniqueCategories());
+      var currentFilter = "全部";
+      try { currentFilter = sessionStorage.getItem("portfolio:filter") || "全部"; } catch (err) {}
+      if (cats.indexOf(currentFilter) < 0) currentFilter = "全部";
+      bar.innerHTML = cats.map(function (c) {
+        return '<button type="button" class="filter-btn">' + esc(c) + '</button>';
+      }).join("");
+      bar.onclick = function (event) {
+        var button = event.target.closest("button");
+        if (!button) return;
+        currentFilter = button.textContent;
+        if (bar.scrollWidth > bar.clientWidth) bar.scrollLeft = button.offsetLeft - bar.offsetLeft - 12;
+        try { sessionStorage.setItem("portfolio:filter", currentFilter); } catch (err) {}
+        renderGrid(currentFilter);
+      };
+      var visibleWorks;
+      var workGrid = $("workGrid");
+      if (workGrid && global.PortfolioPlayer && global.HTMLDialogElement) {
+        workGrid.addEventListener("click", function (event) {
+          var link = event.target.closest(".work-cover-link");
+          if (!link || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+          var pos = Array.prototype.indexOf.call(workGrid.querySelectorAll(".work-cover-link"), link);
+          if (pos < 0) return;
+          event.preventDefault();
+          global.PortfolioPlayer.gallery(visibleWorks, pos, workUrl);
         });
-      }
-
-      var countEl = $("workCount");
-      if (countEl) {
-        countEl.textContent = "共 " + WORKS.length + " 件作品，按交付时间倒序展示";
       }
 
       function renderGrid(cat) {
         var grid = $("workGrid");
         if (!grid) return;
         var items = list.filter(function (w) {
-          return !cat || cat === "全部" || w.category === cat;
+          return cat === "全部" || (cat === "精选" ? w.featured : category(w) === cat);
+        });
+        $("workCount").textContent = String(items.length).padStart(2, "0");
+        Array.prototype.forEach.call(bar.children, function (b) {
+          b.classList.toggle("active", b.textContent === cat);
+          b.setAttribute("aria-pressed", String(b.textContent === cat));
         });
         if (!items.length) {
-          grid.innerHTML = '<div class="empty-state"><h2>该类型下暂无作品</h2>' +
-            "<p>可以切换其他类型，或在 assets/js/data.js 的 works 数组中添加作品。</p></div>";
+          grid.innerHTML = '<div class="empty-state">暂无作品</div>';
           return;
         }
+        visibleWorks = items;
         grid.innerHTML = items.map(workCardHtml).join("");
       }
 
-      renderGrid("全部");
+      renderGrid(currentFilter);
     },
 
     /* ---------- 时间线：按交付时间倒序的剪辑作品时间轴 ---------- */
     timeline: function () {
       var box = $("timelineBox");
       if (!box) return;
-      var list = sortedWorks();
-
-      var countEl = $("timelineCount");
-      if (countEl) {
-        var span = "";
-        if (list.length) {
-          var years = list.map(function (w) { return String(w.deliveredAt).split("-")[0]; });
-          span = "，时间跨度 " + years[years.length - 1] + " 年 - " + years[0] + " 年";
-        }
-        countEl.textContent = "共 " + list.length + " 件作品" + span;
-      }
-
+      var list = sortedWorks().sort(function (a,b) {
+        return (b.deliveredAt || "").localeCompare(a.deliveredAt || "");
+      });
+      $("timelineCount").textContent = "共 " + list.length + " 件作品";
       if (!list.length) {
-        box.innerHTML = '<div class="empty-state"><h2>暂无作品数据</h2>' +
-          "<p>请在 assets/js/data.js 的 works 数组中添加作品后刷新页面。</p></div>";
+        box.innerHTML = '<div class="empty-state">暂无作品</div>';
         return;
       }
 
       var groups = [];
       list.forEach(function (w) {
-        var key = String(w.deliveredAt);
+        var key = w.deliveredAt || "";
         var last = groups[groups.length - 1];
         if (!last || last.key !== key) {
           groups.push({ key: key, items: [w] });
@@ -459,7 +352,7 @@
             '<a class="tl-thumb" href="' + workUrl(w.id) + '" aria-label="' + esc(w.title) + '">' +
               '<div class="cover ' + "grad-" + hashIndex(w.id, GRAD_COUNT) + '">' +
                 '<div class="cover-fallback"><span class="cover-fallback-title">' + esc(w.category || "") + "</span></div>" +
-                (w.cover ? '<img class="cover-img" src="' + esc(w.cover) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">' : "") +
+                coverImage(w, "timeline") +
               "</div>" +
             "</a>" +
             '<div class="tl-body">' +
@@ -468,10 +361,9 @@
                 '<span class="tl-client">' + esc(w.client || "") + "</span>" +
               "</div>" +
               '<div class="tl-meta">' +
-                "<span>" + esc(w.category || "") + "</span>" +
-                "<span>片长 " + esc(w.duration || "—") + "</span>" +
-                "<span>" + formatMonth(w.deliveredAt) + " 交付</span>" +
-                "<span>职责：" + esc((w.roles || []).join(" / ") || "—") + "</span>" +
+                [category(w), w.duration, (w.roles || []).join(" / ")].filter(Boolean).map(function (v) {
+                  return "<span>" + esc(v) + "</span>";
+                }).join("") +
               "</div>" +
               '<p class="tl-summary">' + esc(w.summary) + "</p>" +
               (metrics ? '<div class="tl-metrics">' + metrics + "</div>" : "") +
@@ -481,7 +373,7 @@
         }).join("");
 
         return '<div class="tl-group">' +
-          '<span class="tl-month">' + formatMonth(g.key) + "</span>" +
+          '<span class="tl-month">' + (formatMonth(g.key) || "未标注日期") + "</span>" +
           items +
           "</div>";
       }).join("") + "</div>";
@@ -502,8 +394,8 @@
         box.innerHTML = '<div class="container section"><div class="empty-state">' +
           "<h2>" + (id ? "未找到对应作品" : "请从作品列表进入详情页") + "</h2>" +
           "<p>" + (id
-            ? "地址中的作品标识「" + esc(id) + "」在数据文件中不存在，可能已被重命名或删除。"
-            : "详情页需要通过 URL 参数指定作品，例如 project.html?id=auto-brand-film-north。") + "</p>" +
+            ? "作品暂不可用或不在当前链接的可见范围内。"
+            : "请选择要查看的作品。") + "</p>" +
           '<a class="btn btn-primary" href="index.html">返回首页</a>' +
           "</div></div>";
         return;
@@ -518,54 +410,34 @@
         ? '<ul class="detail-list">' + current.approach.map(function (a) {
             return "<li>" + esc(a) + "</li>";
           }).join("") + "</ul>"
-        : '<p class="section-sub">暂无记录</p>';
+        : "";
 
-      var videoHint = current.video && current.video.type === "file"
-        ? "点击封面播放本地视频"
-        : "点击封面加载在线播放器";
-
-      box.innerHTML =
-        '<section class="detail-top"><div class="container">' +
-          '<div class="breadcrumb"><a href="index.html">首页</a> / <a href="timeline.html">时间线</a> / ' +
-            esc(current.category || "作品") + "</div>" +
-          '<h1 class="detail-title">' + esc(current.title) + "</h1>" +
-          '<div class="detail-meta">' +
-            "<span>客户 / 品牌：<b>" + esc(current.client || "—") + "</b></span>" +
-            "<span>类型：<b>" + esc(current.category || "—") + "</b></span>" +
-            "<span>交付时间：<b>" + formatMonth(current.deliveredAt) + "</b></span>" +
-            "<span>片长：<b>" + esc(current.duration || "—") + "</b></span>" +
-          "</div>" +
-          '<p class="detail-summary">' + esc(current.summary) + "</p>" +
-          tagsHtml(current.roles) +
-        "</div></section>" +
-
-        '<div class="container section">' +
-          '<div class="detail-player">' +
-            playerHtml(current.video, current.cover, current.id, current.title, videoHint) +
-          "</div>" +
-
-          '<div class="detail-block"><h2>项目背景与需求</h2><p>' + esc(current.background) + "</p></div>" +
-          '<div class="detail-block"><h2>创作思路与关键处理</h2>' + approach + "</div>" +
-
-          '<div class="detail-two-col">' +
-            '<div class="detail-block"><h2>担任职责</h2>' +
-              (chipsHtml(current.roles) || '<p class="section-sub">暂无记录</p>') + "</div>" +
-            '<div class="detail-block"><h2>使用软件</h2>' +
-              (chipsHtml(current.software) || '<p class="section-sub">暂无记录</p>') + "</div>" +
-          "</div>" +
-
-          '<div class="detail-block"><h2>成果数据</h2>' +
-            (metricCardsHtml(current.results) || '<p class="section-sub">暂无记录</p>') + "</div>" +
-          '<div class="detail-block"><h2>相关链接</h2>' +
-            (linkButtonsHtml(current.links) || '<p class="section-sub">暂无链接</p>') + "</div>" +
-
-          '<div class="detail-nav">' +
-            (newer ? '<span>较新作品：<a href="' + workUrl(newer.id) + '">' + esc(newer.title) + "</a></span>"
-                   : '<span class="disabled">已是最新作品</span>') +
-            (older ? '<span>较早作品：<a href="' + workUrl(older.id) + '">' + esc(older.title) + "</a></span>"
-                   : '<span class="disabled">已是最早作品</span>') +
-          "</div>" +
-        "</div>";
+      document.title = current.title + " · " + PROFILE.name;
+      function block(title, content) {
+        return content ? '<section class="detail-block"><h2>' + title + '</h2>' + content + '</section>' : "";
+      }
+      var meta = [current.client, formatMonth(current.deliveredAt), current.duration].filter(Boolean);
+      box.innerHTML = '<section class="detail-top container">' +
+        '<div class="breadcrumb"><a href="index.html#works">作品集</a> / ' + esc(category(current)) + '</div>' +
+        '<h1 class="detail-title">' + esc(current.title) + '</h1>' +
+        (meta.length ? '<div class="detail-meta">' + esc(meta.join(" · ")) + '</div>' : "") +
+        (current.summary ? '<p class="detail-summary">' + esc(current.summary) + '</p>' : "") +
+        '</section><div class="container section"><div class="detail-player">' + playerHtml(current) + '</div>' +
+        block("项目背景与需求", current.background && '<p>' + esc(current.background) + '</p>') +
+        block("创作思路与关键处理", current.approach && current.approach.length ? approach : "") +
+        block("担任职责", chipsHtml(current.roles)) +
+        block("使用软件", chipsHtml(current.software)) +
+        block("成果数据", metricCardsHtml(current.results)) +
+        block("相关链接", linkButtonsHtml(current.links)) +
+        '<nav class="detail-nav">' +
+        (newer ? '<a href="' + workUrl(newer.id) + '">← ' + esc(newer.title) + '</a>' : "") +
+        '<a href="index.html#works">全部作品</a>' +
+        (older ? '<a href="' + workUrl(older.id) + '">' + esc(older.title) + ' →</a>' : "") +
+        '</nav></div>';
+      var host = box.querySelector(".detail-player");
+      host.querySelector(".player").addEventListener("click", function () {
+        global.PortfolioPlayer.mount(host, current);
+      });
     },
 
     /* ---------- 关于：擅长方向 / 软件 / 品牌 / 流程 / 联系方式 ---------- */
@@ -574,7 +446,7 @@
       if (!box) return;
 
       var list = sortedWorks();
-      var years = list.map(function (w) { return String(w.deliveredAt).split("-")[0]; });
+      var years = list.filter(function (w) { return w.deliveredAt; }).map(function (w) { return w.deliveredAt.slice(0,4); }).sort().reverse();
       var span = years.length ? years[years.length - 1] + " - " + years[0] : "—";
 
       var strengths = (PROFILE.strengths || []).map(function (s) {
@@ -626,21 +498,20 @@
               '<ul class="info-list">' + contactRows + "</ul>" + external + "</div>" +
           "</div>" +
 
-          '<div class="section-head" style="margin-top:44px"><h2>合作品牌</h2>' +
-            "<p>共 " + (PROFILE.brands || []).length + " 个品牌与客户</p></div>" +
-          '<div class="brand-wall">' + brands + "</div>" +
+          (brands ? '<div class="section-head" style="margin-top:44px"><h2>合作品牌</h2></div>' +
+            '<div class="brand-wall">' + brands + "</div>" : "") +
 
           '<div class="section-head" style="margin-top:44px"><h2>工作流程</h2>' +
             "<p>从需求对齐到多规格交付</p></div>" +
           '<ul class="flow-list">' + flow + "</ul>" +
 
           '<div class="section-head" style="margin-top:44px"><h2>成果概览</h2>' +
-            "<p>数据来源：assets/js/data.js</p></div>" +
+            "</div>" +
           '<div class="metric-grid">' +
             '<div class="metric-card"><span class="value">' + WORKS.length + '</span><span class="label">收录作品</span></div>' +
             '<div class="metric-card"><span class="value">' + uniqueCategories().length + '</span><span class="label">作品类型</span></div>' +
-            '<div class="metric-card"><span class="value">' + (PROFILE.brands || []).length + '</span><span class="label">合作品牌</span></div>' +
-            '<div class="metric-card"><span class="value">' + esc(span) + '</span><span class="label">作品时间跨度</span></div>' +
+            (brands ? '<div class="metric-card"><span class="value">' + PROFILE.brands.length + '</span><span class="label">合作品牌</span></div>' : "") +
+            (years.length ? '<div class="metric-card"><span class="value">' + esc(span) + '</span><span class="label">作品时间跨度</span></div>' : "") +
           "</div>" +
           '<p class="section-sub" style="margin-top:18px"><a href="timeline.html">前往时间线查看全部作品 →</a></p>' +
         "</div>";
@@ -671,13 +542,14 @@
     initNav();
     renderBrand();
     renderFooter();
-    bindPlayers();
+    bindCovers();
     var page = document.body.getAttribute("data-page");
     if (page && typeof App[page] === "function") {
       App[page]();
+      if (page === "home" && /^#(works|contact)$/.test(location.hash)) {
+        $(location.hash.slice(1)).scrollIntoView({behavior:"instant"});
+      }
     }
-    /* 页面渲染完成后统一透传凭据到站内链接（含刚渲染出的模板链接） */
-    decorateLinks();
   }
 
   if (document.readyState === "loading") {

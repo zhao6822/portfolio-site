@@ -31,17 +31,15 @@
 
 <header class="site-header">
   <div class="container header-inner">
-    <a class="brand" href="index.html">
-      <span class="brand-mark" id="brandMark"></span>
-      <span id="brandName">作品集</span>
-      <span class="brand-sub">时间线</span>
-    </a>
-    <button type="button" class="nav-toggle" id="navToggle" aria-expanded="false">菜单</button>
-    <nav class="site-nav" id="siteNav">
+    <a class="brand" href="index.html"><svg viewBox="0 0 40 32" aria-hidden="true" width="38" height="31"><path fill="currentColor" d="M9 3h9L9 29H0zm13 0h9l-9 26h-9zm11 7 7 6-11 7z"/></svg><span id="brandName">赵鹏</span></a>
+    <nav class="site-nav" id="siteNav" aria-label="主导航">
       <a href="index.html">首页</a>
-      <a class="active" href="timeline.html">时间线</a>
-      <a href="about.html">关于</a>
+      <a href="index.html#works">作品</a>
+      <a class="active" aria-current="page" href="timeline.html">时间线</a>
+      <a href="about.html">关于我</a>
     </nav>
+    <a class="contact-cta" href="index.html#contact">联系合作 <span aria-hidden="true">↗</span></a>
+    <button type="button" class="nav-toggle" id="navToggle" aria-controls="siteNav" aria-expanded="false" aria-label="菜单"><span></span></button>
   </div>
 </header>
 

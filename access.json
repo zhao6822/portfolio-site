@@ -1,5 +1,20 @@
 {
-  "accessCodes": [
-    "XX35A66R"
+  "links": [
+    {
+      "id": "41b8b165-1cc1-4af7-8c4e-d9558e9c1c76",
+      "digest": "22ee3a487319eeed7207508bc74ec813117b9316ff856da6d250952455d8035c",
+      "createdAt": "2026-10-19T06:02:52.691Z",
+      "label": "原有链接 1",
+      "works": [],
+      "expiresAt": null
+    },
+    {
+      "id": "59f8d0bc-e346-4d73-abbe-5cc8291fa067",
+      "digest": "a91497513598c3414a8b828a5c467f3cb4de00bf2d659de3575562000c13c237",
+      "createdAt": "2026-11-10T09:40:23.940Z",
+      "label": "原有链接 2",
+      "works": [],
+      "expiresAt": null
+    }
   ]
 }

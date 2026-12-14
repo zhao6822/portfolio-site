@@ -1,147 +1,58 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="robots" content="noindex, nofollow" />
-  <title>访客链接管理 · 作品集后台</title>
-  <style>
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      min-height: 100vh;
-      background: #0f172a;
-      color: #e2e8f0;
-      font: 14px/1.6 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
-    }
-    .wrap { max-width: 880px; margin: 0 auto; padding: 32px 20px 48px; }
-    h1 { font-size: 22px; margin: 0 0 4px; }
-    .sub { color: #94a3b8; font-size: 13px; margin: 0 0 24px; }
-    .card {
-      background: #1e293b;
-      border: 1px solid #334155;
-      border-radius: 12px;
-      padding: 20px;
-      margin-bottom: 16px;
-    }
-    .btn {
-      display: inline-block;
-      border: 0;
-      border-radius: 8px;
-      padding: 10px 18px;
-      font-size: 14px;
-      font-weight: 600;
-      cursor: pointer;
-      color: #fff;
-      background: #2563eb;
-      text-decoration: none;
-    }
-    .btn:hover { filter: brightness(1.1); }
-    .btn.primary { background: #16a34a; }
-    .btn.danger { background: #dc2626; }
-    .btn.small { padding: 6px 12px; font-size: 13px; }
-    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #334155; vertical-align: middle; }
-    th { color: #94a3b8; font-weight: 600; font-size: 13px; }
-    td .code { font-family: ui-monospace, Consolas, monospace; font-size: 15px; font-weight: 700; letter-spacing: 1px; }
-    .url { color: #7dd3fc; font-size: 12px; word-break: break-all; }
-    .tag {
-      display: inline-block; padding: 2px 8px; border-radius: 999px;
-      font-size: 12px; background: #14532d; color: #86efac;
-    }
-    .tag.revoked { background: #7f1d1d; color: #fca5a5; }
-    .muted { color: #94a3b8; font-size: 12px; }
-    .empty { color: #94a3b8; text-align: center; padding: 24px 0; }
-    .alert {
-      border-radius: 8px; padding: 12px 14px; margin: 12px 0;
-      font-size: 13px; line-height: 1.6;
-    }
-    .alert.info { background: #0c4a6e; color: #bae6fd; }
-    .alert.ok { background: #14532d; color: #bbf7d0; }
-    .alert.err { background: #7f1d1d; color: #fecaca; }
-    .login-box { text-align: center; padding: 48px 20px; }
-    .login-box h2 { margin: 0 0 8px; font-size: 18px; }
-    .login-box p { color: #94a3b8; margin: 0 0 20px; }
-    .back { display: inline-block; margin-top: 24px; color: #93c5fd; font-size: 13px; text-decoration: none; }
-    .new-link { background: #0f172a; border: 1px dashed #2563eb; border-radius: 8px; padding: 12px 14px; margin-top: 12px; word-break: break-all; }
-    .new-link a { color: #7dd3fc; font-weight: 600; }
-    .copied-hint { color: #86efac; font-size: 12px; margin-left: 8px; }
-    .gen-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-    .custom-row {
-      display: flex; align-items: center; gap: 10px;
-      margin-top: 14px; padding-top: 14px; border-top: 1px dashed #334155;
-      flex-wrap: wrap;
-    }
-    .custom-row input {
-      flex: 1; min-width: 220px;
-      border: 1px solid #475569; border-radius: 8px;
-      background: #0f172a; color: #e2e8f0;
-      font-size: 14px; font-family: ui-monospace, Consolas, monospace;
-      letter-spacing: 1px; padding: 10px 12px; outline: none;
-    }
-    .custom-row input:focus { border-color: #2563eb; }
-    .custom-row input::placeholder { color: #64748b; font-family: system-ui, sans-serif; letter-spacing: 0; }
-  </style>
-</head>
-<body>
-  <div class="wrap">
-    <h1>访客链接管理</h1>
-    <p class="sub">生成 / 自定义 / 收回本站访客链接。改动推送到 GitHub 后，Cloudflare 自动构建约 1-2 分钟生效。</p>
-
-    <div id="alertBox"></div>
-
-    <!-- 未登录视图 -->
-    <div id="loginView" class="card login-box" style="display:none">
-      <h2>需要 GitHub 登录</h2>
-      <p>本页面与内容后台共用同一 GitHub OAuth 鉴权（仅站点管理员可操作），登录后即可管理访客链接。</p>
-      <button id="loginBtn" class="btn">使用 GitHub 登录</button>
-    </div>
-
-    <!-- 已登录视图 -->
-    <div id="mainView" style="display:none">
-      <div class="card">
-        <div class="gen-row">
-          <button id="generateBtn" class="btn primary">生成新访客链接</button>
-          <span class="muted">每次生成随机 8 位访问码，追加进站点访客码列表并自动提交推送</span>
-        </div>
-        <div class="custom-row">
-          <input id="customCode" type="text" maxlength="16" placeholder="输入自定义访客码（4-16 位字母或数字，自动转大写）" autocomplete="off" />
-          <button id="customBtn" class="btn">添加自定义访客码</button>
-          <span class="muted">自定义码按你指定的内容写入访客码列表并自动提交推送，同样约 1-2 分钟生效</span>
-        </div>
-      </div>
-
-      <div class="card">
-        <h2 style="font-size:16px;margin:0 0 8px">当前访客码列表</h2>
-        <table>
-          <thead>
-            <tr><th>访问码</th><th>访客链接</th><th>生成时间</th><th>状态</th><th>操作</th></tr>
-          </thead>
-          <tbody id="codeRows"></tbody>
-        </table>
-        <div id="emptyRow" class="empty" style="display:none">暂无访客码，点击上方按钮生成第一个。</div>
-      </div>
-
-      <div id="deployHint" class="alert info" style="display:none">
-        已推送到 GitHub main 分支。Cloudflare 自动构建约 1-2 分钟生效；生效前站点仍按旧的 access.json 校验，
-        新链接请稍候再使用（收回的链接在构建完成后立即失效）。
-      </div>
-    </div>
-
-    <a class="back" href="/admin/">← 返回内容后台</a>
-  </div>
-
-  <script>
-    (function () {
-      var TOKEN_KEY = "portfolio_links_token";
-      var loginView = document.getElementById("loginView");
-      var mainView = document.getElementById("mainView");
-      var alertBox = document.getElementById("alertBox");
-      var codeRows = document.getElementById("codeRows");
-      var emptyRow = document.getElementById("emptyRow");
-      var deployHint = document.getElementById("deployHint");
-
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>作品集管理 · 赵鹏</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b0c0e;color:#f1f1f1;font:15px/1.65 system-ui,sans-serif}
+.wrap{width:min(1040px,94%);margin:40px auto}header,.row{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+header{border-bottom:1px solid #383839;padding-bottom:20px;margin-bottom:24px}
+a,summary{color:#ff8251;cursor:pointer}h1,h2,p{margin:0 0 12px}h1{font-size:26px;margin:0}h2{font-size:19px}
+p,small{color:#adb0b6}button,input,select{background:#24262b;border:1px solid #393b41;border-radius:8px;color:white;padding:10px 14px;font:inherit;max-width:100%}
+button{cursor:pointer}button:disabled{opacity:.45;cursor:default}button:hover{border-color:#ff703d}
+.primary{background:#ff723e;border:0;color:#100b08;font-weight:700}section{padding:23px;background:#151619;border:1px solid #27292d;border-radius:16px;margin:16px 0}
+.alert{background:#283139;padding:12px 20px;border-radius:10px;overflow-wrap:anywhere}.err{color:#ffaba5}.ok{color:#a2e5b9}
+label{display:block}label input:not([type=checkbox]),select{display:block;width:100%;margin-top:6px}
+.row label{flex:1 1 178px}details{margin:16px 0}#picks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));max-height:270px;overflow:auto;margin:14px 0}
+#picks label{padding:6px}input[type=checkbox]{accent-color:#ff723e}#rows article{border-top:1px solid #343538;padding:14px 0}
+#rows article div{overflow-wrap:anywhere}video,canvas{width:100%;max-height:300px;object-fit:contain;background:#000}
+#result input,#cosUrl{width:100%}#result{margin-top:14px}#mode{font-size:13px}#clipTime{width:100%}
+</style>
+</head><body><main class="wrap">
+<header><h1>作品集管理</h1><a href="/admin/">返回内容后台 ↗</a></header>
+<div id="alertBox" role="status"></div>
+<section id="loginView"><h2>管理员登录</h2><p>使用仓库管理员账号管理访客权限、查看统计和准备视频素材。</p>
+<button id="loginBtn" class="primary">使用 GitHub 登录</button></section>
+<div id="mainView" style="display:none">
+<div class="row"><p id="mode"></p><button id="logout">退出管理</button></div>
+<section><h2>创建访客链接</h2>
+<form id="create">
+<div class="row">
+<label>链接名称<input id="label" maxlength="48" placeholder="如 短剧作品精选"></label>
+<label>有效期<select id="days"><option value="1">24 小时</option><option value="7" selected>7 天</option><option value="30">30 天</option><option value="0">长期有效</option></select></label>
+<label>自定义码（可选）<input id="code" placeholder="留空自动生成" pattern="[A-Za-z0-9]{8,32}" maxlength="32" autocomplete="off"></label>
+</div>
+<details><summary id="range">可见作品 · 全部已发布作品</summary>
+<p>按勾选顺序展示。留空时也会包含未来新发布的作品。</p><div id="picks"></div></details>
+<button class="primary" id="generate">生成新链接</button>
+</form>
+<div id="result" hidden><p>仅展示一次，请保存链接。不要在链接名称里写入敏感信息。</p><input id="newLink" readonly><button id="copyLink">复制链接</button></div>
+</section>
+<section><div class="row"><h2>访客链接与浏览统计</h2><button id="refresh">刷新</button></div>
+<p id="statsHint"></p><div id="rows"></div></section>
+<section><h2>视频素材助手</h2><p>选择本地 MP4 读取时长，拖动进度条选择封面。下载封面后可在内容后台上传。</p>
+<input id="clip" type="file" accept="video/mp4"><div id="editor" hidden>
+<video muted playsinline id="clipPlayer"></video><input id="clipTime" type="range" aria-label="封面时间" min="0" step="0.05">
+<div class="row"><span id="duration"></span><button id="capture">下载 WebP 封面</button><button id="upload" hidden>上传视频至 COS</button></div>
+<input id="cosUrl" aria-label="视频地址" hidden readonly></div><p id="uploadHint"></p></section>
+</div></main>
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+  const TOKEN_KEY = "portfolio_links_token";
+  const loginView = $("loginView"), mainView = $("mainView"), alertBox = $("alertBox");
       function token() {
         return sessionStorage.getItem(TOKEN_KEY) || "";
       }
@@ -186,15 +97,10 @@
       }
 
       window.addEventListener("message", function (event) {
+        if (!oauthWindow || event.origin !== window.location.origin || event.source !== oauthWindow) return;
         // Decap 弹窗握手：弹窗发来 authorizing:github，我们回复相同字符串
         if (event.data === "authorizing:github") {
-          if (event.source) {
-            try {
-              event.source.postMessage("authorizing:github", event.origin);
-            } catch (err) {
-              event.source.postMessage("authorizing:github", "*");
-            }
-          }
+          oauthWindow.postMessage("authorizing:github", window.location.origin);
           return;
         }
         // 回调结果：authorization:github:success:{"token":"..."} 或 error
@@ -238,153 +144,138 @@
           return resp.json().catch(function () {
             return { ok: false, error: "服务器返回异常（HTTP " + resp.status + "）" };
           });
-        });
+        }).catch(() => ({error:"网络不可用，请重试"}));
       }
+  let chosen = [];
+  const date = iso => iso ? new Date(iso).toLocaleString("zh-CN") : "长期有效";
+  function rangeText() {
+    $("range").textContent = "可见作品 · " + (chosen.length ? "已选 " + chosen.length + " 件" : "全部已发布作品");
+  }
 
-      function loadCodes() {
-        clearAlert();
-        apiCall("/api/links").then(function (res) {
-          if (!res.ok) {
-            if (res.error && /登录|无效|拒绝/.test(res.error)) {
-              sessionStorage.removeItem(TOKEN_KEY);
-              setAlert("err", res.error);
-              showLogin();
-            } else {
-              setAlert("err", res.error || "加载列表失败");
-            }
-            return;
-          }
-          renderCodes(res.codes || []);
-        });
-      }
+  async function loadCodes() {
+    const data = await apiCall("/api/links");
+    if (!data.ok) {
+      setAlert("err", data.error || "读取失败");
+      if (/登录/.test(data.error)) { sessionStorage.removeItem(TOKEN_KEY); showLogin(); }
+      return;
+    }
+    $("mode").textContent = data.db ? "D1 · 权限变动即时生效" : "GitHub · 权限变动在 Cloudflare 构建完成后生效，通常约 1–2 分钟";
+    $("statsHint").textContent = data.stats ? "统计页面打开次数和实际开始播放的视频次数，不收集访客身份。" : "未启用 D1 统计。";
+    $("upload").hidden = !data.upload;
+    $("uploadHint").textContent = data.upload ? "" : "未配置 COS 直传，可在本机提取封面。";
+    const names = new Map(data.works.map(w => [w.id,w.title]));
+    $("picks").replaceChildren();
+    for (const work of data.works) {
+      const label = document.createElement("label");
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.checked = chosen.includes(work.id);
+      input.onchange = () => {
+        if (input.checked) chosen.push(work.id);
+        else chosen = chosen.filter(id => id !== work.id);
+        rangeText();
+      };
+      label.append(input," "+work.title);
+      $("picks").append(label);
+    }
+    $("rows").textContent = data.links.length ? "" : "暂无访客链接";
+    for (const link of data.links) {
+      const row = document.createElement("article");
+      const stats = (data.stats || []).filter(s => s.link_id === link.id);
+      const total = stats.find(s => !s.work_id)?.total || 0;
+      const plays = stats.filter(s => s.work_id);
+      const expired = link.expiresAt && Date.parse(link.expiresAt) <= Date.now();
+      row.innerHTML = '<div class="row"><strong></strong><button>收回</button></div><small></small><div></div>';
+      row.querySelector("strong").textContent = link.label + " · " + (expired ? "已过期" : date(link.expiresAt) + (link.expiresAt ? " 到期" : ""));
+      row.querySelector("small").textContent = date(link.createdAt) + " 创建 · " +
+        (link.works.length ? link.works.map(id => names.get(id) || "已下架作品").join(" / ") : "全部作品");
+      if (data.stats) row.lastChild.textContent = "页面浏览 " + total + " · 视频播放 " + plays.reduce((n,s) => n+s.total,0) +
+        "   " + plays.map(s => (names.get(s.work_id) || "其他作品")+" × "+s.total).join("，");
+      row.querySelector("button").onclick = async () => {
+        if (!confirm("确认收回「"+link.label+"」的访问权限？")) return;
+        const result = await apiCall("/api/links",{method:"POST",body:{action:"revoke",id:link.id}});
+        if (!result.ok) return setAlert("err", result.error);
+        $("result").hidden = true;
+        setAlert("ok",data.db ? "已收回" : "已提交收回请求，部署后生效");
+        await loadCodes();
+      };
+      $("rows").append(row);
+    }
+  }
 
-      function renderCodes(codes) {
-        codeRows.innerHTML = "";
-        if (!codes.length) {
-          emptyRow.style.display = "block";
-          return;
-        }
-        emptyRow.style.display = "none";
-        codes.forEach(function (item) {
-          var tr = document.createElement("tr");
-          var createdAt = item.createdAt
-            ? formatTime(item.createdAt)
-            : (item.note || "初始保留码");
-          tr.innerHTML =
-            '<td><span class="code">' + escapeHtml(item.code) + "</span></td>" +
-            '<td><div class="url"><a href="' + escapeAttr(item.url) + '" target="_blank" rel="noopener">' +
-            escapeHtml(item.url) + "</a></div></td>" +
-            '<td class="muted">' + escapeHtml(createdAt) + "</td>" +
-            '<td><span class="tag">有效</span></td>' +
-            '<td><button class="btn danger small" data-code="' + escapeAttr(item.code) + '">收回</button></td>';
-          codeRows.appendChild(tr);
-        });
-        codeRows.querySelectorAll("button[data-code]").forEach(function (btn) {
-          btn.addEventListener("click", function () {
-            revokeCode(btn.getAttribute("data-code"));
-          });
-        });
-      }
+  $("create").onsubmit = async event => {
+    event.preventDefault();
+    const code = $("code").value.trim();
+    $("generate").disabled = true;
+    const result = await apiCall("/api/links",{method:"POST",body:{
+      action:code ? "custom" : "generate", code, label:$("label").value, days:Number($("days").value), works:chosen
+    }});
+    $("generate").disabled = false;
+    if (!result.ok) return setAlert("err", result.error);
+    $("result").hidden = false;
+    $("newLink").value = result.url;
+    $("copyLink").textContent = "复制链接";
+    $("create").reset();
+    chosen = [];
+    rangeText();
+    clearAlert();
+    await loadCodes();
+  };
+  $("copyLink").onclick = async () => {
+    try { await navigator.clipboard.writeText($("newLink").value); $("copyLink").textContent = "已复制"; }
+    catch { $("newLink").select(); $("copyLink").textContent = "请手动复制"; }
+  };
 
-      function formatTime(iso) {
-        var d = new Date(iso);
-        if (isNaN(d.getTime())) return iso;
-        function p(n) { return n < 10 ? "0" + n : String(n); }
-        return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " +
-          p(d.getHours()) + ":" + p(d.getMinutes());
-      }
-
-      function escapeAttr(s) {
-        return String(s)
-          .replace(/&/g, "&amp;")
-          .replace(/"/g, "&quot;")
-          .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;");
-      }
-
-      function generate() {
-        var btn = document.getElementById("generateBtn");
-        btn.disabled = true;
-        clearAlert();
-        apiCall("/api/links", { method: "POST", body: { action: "generate" } }).then(function (res) {
-          btn.disabled = false;
-          if (!res.ok) {
-            setAlert("err", res.error || "生成失败");
-            return;
-          }
-          var box =
-            '<div class="alert ok">已生成新访客链接，并推送到 GitHub：</div>' +
-            '<div class="new-link"><a href="' + escapeAttr(res.url) + '" target="_blank" rel="noopener">' +
-            escapeHtml(res.url) + "</a></div>";
-          alertBox.innerHTML = box;
-          deployHint.style.display = "block";
-          loadCodes();
-        });
-      }
-
-      function revokeCode(code) {
-        if (!window.confirm("确定收回访客码 " + code + " 吗？收回后该链接立即失效，不可恢复。")) return;
-        var btn = null;
-        codeRows.querySelectorAll("button[data-code]").forEach(function (b) {
-          if (b.getAttribute("data-code") === code) btn = b;
-        });
-        if (btn) btn.disabled = true;
-        clearAlert();
-        apiCall("/api/links", { method: "POST", body: { action: "revoke", code: code } }).then(function (res) {
-          if (!res.ok) {
-            setAlert("err", res.error || "收回失败");
-            if (btn) btn.disabled = false;
-            return;
-          }
-          setAlert("ok", "已收回访客码 " + code + " 并推送到 GitHub。");
-          deployHint.style.display = "block";
-          loadCodes();
-        });
-      }
-
-      function addCustom() {
-        var input = document.getElementById("customCode");
-        var raw = input.value.trim();
-        if (!raw) {
-          setAlert("err", "请输入要添加的自定义访客码");
-          input.focus();
-          return;
-        }
-        var btn = document.getElementById("customBtn");
-        btn.disabled = true;
-        clearAlert();
-        apiCall("/api/links", { method: "POST", body: { action: "custom", code: raw } }).then(function (res) {
-          btn.disabled = false;
-          if (!res.ok) {
-            setAlert("err", res.error || "添加失败");
-            return;
-          }
-          input.value = "";
-          var box =
-            '<div class="alert ok">已添加自定义访客码 <strong>' + escapeHtml(res.code) + '</strong>，并推送到 GitHub：</div>' +
-            '<div class="new-link"><a href="' + escapeAttr(res.url) + '" target="_blank" rel="noopener">' +
-            escapeHtml(res.url) + "</a></div>";
-          alertBox.innerHTML = box;
-          deployHint.style.display = "block";
-          loadCodes();
-        });
-      }
-
-      /* ---------- 初始化 ---------- */
-      document.getElementById("loginBtn").addEventListener("click", startLogin);
-      document.getElementById("generateBtn").addEventListener("click", generate);
-      document.getElementById("customBtn").addEventListener("click", addCustom);
-      document.getElementById("customCode").addEventListener("keydown", function (e) {
-        if (e.key === "Enter") addCustom();
-      });
-
-      if (token()) {
-        showMain();
-        loadCodes();
-      } else {
-        showLogin();
-      }
-    })();
-  </script>
-</body>
-</html>
+  const player = $("clipPlayer");
+  $("clip").onchange = () => {
+    $("editor").hidden = true;
+    $("cosUrl").hidden = true;
+    if (player.src) URL.revokeObjectURL(player.src);
+    const file = $("clip").files[0];
+    if (file) player.src = URL.createObjectURL(file);
+  };
+  player.onerror = () => { $("uploadHint").textContent = "无法读取视频，请检查文件编码"; };
+  player.onloadedmetadata = () => {
+    const seconds = Math.round(player.duration);
+    $("duration").textContent = "片长 " + Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2,"0");
+    $("editor").hidden = false;
+    $("clipTime").max = player.duration;
+    $("clipTime").value = player.currentTime = Math.min(1,player.duration/2);
+  };
+  $("clipTime").oninput = () => { player.currentTime = Number($("clipTime").value); };
+  $("capture").onclick = () => {
+    if (player.readyState < 2 || player.seeking) return;
+    const canvas = document.createElement("canvas");
+    const scale = Math.min(1,1280/Math.max(player.videoWidth,player.videoHeight));
+    canvas.width = Math.round(player.videoWidth*scale);
+    canvas.height = Math.round(player.videoHeight*scale);
+    canvas.getContext("2d").drawImage(player,0,0,canvas.width,canvas.height);
+    canvas.toBlob(blob => {
+      const a = document.createElement("a");
+      a.download = "cover." + blob.type.split("/")[1];
+      a.href = URL.createObjectURL(blob);
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href),5000);
+    },"image/webp",0.85);
+  };
+  $("upload").onclick = async () => {
+    const file = $("clip").files[0];
+    if (!file || !confirm("将所选 MP4 上传至已绑定的腾讯云存储桶？")) return;
+    $("upload").disabled = $("clip").disabled = true;
+    $("uploadHint").textContent = "正在上传…";
+    try {
+      const signed = await apiCall("/api/upload",{method:"POST"});
+      if (!signed.url || !(await fetch(signed.url,{method:"PUT",body:file})).ok) throw new Error();
+      $("cosUrl").value = signed.video;
+      $("cosUrl").hidden = false;
+      $("uploadHint").textContent = "上传完成，复制上方视频地址到内容后台。";
+    } catch { $("uploadHint").textContent = "上传失败，请检查 COS 权限、跨域设置和网络。"; }
+    finally { $("upload").disabled = $("clip").disabled = false; }
+  };
+  $("loginBtn").onclick = startLogin;
+  $("refresh").onclick = loadCodes;
+  $("logout").onclick = () => { sessionStorage.removeItem(TOKEN_KEY); location.reload(); };
+  if (token()) { showMain(); loadCodes(); }
+})();
+</script>
+</body></html>

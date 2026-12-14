@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <defs>
+    <linearGradient id="auto-grad-19" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6b21a8"/>
+      <stop offset="100%" stop-color="#3b0764"/>
+    </linearGradient>
+  </defs>
+  <rect width="1920" height="1080" fill="url(#auto-grad-19)"/>
+  <rect x="0" y="0" width="1920" height="1080" fill="none" stroke="rgba(255,255,255,0.10)" stroke-width="6"/>
+  <rect x="840" y="356" width="240" height="68" rx="34" fill="rgba(255,255,255,0.16)"/>
+  <text x="960" y="400" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, Noto Sans SC, sans-serif" font-size="38" fill="rgba(255,255,255,0.92)" letter-spacing="8">商业广告</text>
+  <text x="960" y="600" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, Noto Sans SC, sans-serif" font-size="112" font-weight="600" fill="#ffffff" letter-spacing="4">庸俗故事（岚图商单）</text>
+</svg>
