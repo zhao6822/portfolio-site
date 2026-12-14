@@ -1,5 +1,5 @@
 import { REPO, verifyOwner, ghApi, base64ToUtf8, utf8ToBase64 } from "../../lib/github.js";
-import { digest, portfolio, useDatabase, databaseLinks, readTotals } from "../../lib/portfolio.js";
+import { digest, portfolio, useDatabase, databaseLinks, readTotals, statsBinding } from "../../lib/portfolio.js";
 
 const DATA_PATH = "access.json";
 const BRANCH = "main";
@@ -63,11 +63,12 @@ async function handle({request, env}) {
   if (request.method === "GET") {
     let stats = null;
     let statsError = false;
-    if (env.PORTFOLIO_DB) {
-      try { stats = await readTotals(env.PORTFOLIO_DB); }
+    const binding = statsBinding(env);
+    if (binding.db) {
+      try { stats = await readTotals(binding.db); }
       catch { statsError = true; }
     }
-    return json(200, { ok:true, db, stats, statsError, works, upload: Boolean(env.COS_HOST && env.COS_SECRET_ID && env.COS_SECRET_KEY),
+    return json(200, { ok:true, db, stats, statsError, statsBinding:binding.status, works, upload: Boolean(env.COS_HOST && env.COS_SECRET_ID && env.COS_SECRET_KEY),
       links: links.map(({digest, ...info}) => info) });
   }
   const body = await request.json();

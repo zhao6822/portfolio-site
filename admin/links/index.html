@@ -205,11 +205,17 @@ input[type=range]{accent-color:#ff753f}
       return;
     }
     $("mode").textContent = data.db ? "D1 · 权限变动即时生效" : "GitHub · 权限变动在 Cloudflare 构建完成后生效，通常约 1–2 分钟";
+    const hints = {
+      normalized:"D1 统计已启用 · 绑定名含多余空白，已自动识别。",
+      wrongType:"PORTFOLIO_DB 存在，但类型不是 D1。请在「绑定」中选择 D1 数据库。",
+      misnamed:"检测到 D1，但绑定名未能唯一匹配。请将统计库的绑定名改为 PORTFOLIO_DB 并重新部署。",
+      missing:"当前部署未收到 D1 数据库。请确认生产环境绑定已保存，并在「部署」中重试最新的生产部署。"
+    };
     $("statsHint").textContent = data.statsError
       ? "已绑定 D1，但统计读取失败。请检查数据库中的 view_totals 表。"
-      : data.stats
+      : hints[data.statsBinding] || (data.stats
         ? "D1 统计已启用 · 按访客链接累计页面浏览和视频播放次数，不计站长入口。"
-        : "未启用 D1 统计。请检查生产环境的 PORTFOLIO_DB 绑定，并重新部署。";
+        : "未启用 D1 统计。请检查 PORTFOLIO_DB 绑定。");
     $("upload").hidden = !data.upload;
     $("uploadHint").textContent = data.upload ? "" : "未配置 COS 直传，可在本机提取封面。";
     const names = new Map(data.works.map(w => [w.id,w.title]));

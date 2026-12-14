@@ -10,7 +10,7 @@ import { onRequest } from "../functions/_middleware.js";
 import { onRequestGet, onRequestPost } from "../functions/api/links.js";
 import { onRequestGet as callback } from "../functions/api/callback.js";
 
-import { digest, readTotals, record } from "../lib/portfolio.js";
+import { digest, readTotals, record, statsBinding } from "../lib/portfolio.js";
 import { onRequestPost as play } from "../functions/api/plays.js";
 import { DatabaseSync } from "node:sqlite";
 
@@ -98,6 +98,25 @@ function testBinding(db) {
     }
   };
 }
+
+test("统计仅兼容唯一的空白变体，其他库和同名文本变量不能被误用", async t => {
+  const db=new DatabaseSync(":memory:");
+  t.after(()=>db.close());
+  const binding=testBinding(db);
+  const other={prepare(){ throw Error("不应读写其他库"); },batch(){}};
+  const env={...environment(), OTHER:other, "  \u200bPORTFOLIO_DB ":binding};
+  assert.equal(statsBinding(env).status,"normalized");
+  const login=await visit(env,"/?visit=SAMPLECODE");
+  const page=await visit(env,"/assets/js/data.js",login.headers.get("set-cookie"));
+  assert.match(await page.text(),/"tracking":true/);
+  await record(env,link,"two");
+  assert.equal((await readTotals(binding))[0].total,1);
+  assert.equal(statsBinding({...env,PORTFOLIO_DB:other}).db,other);
+  assert.deepEqual(statsBinding({...env,PORTFOLIO_DB:"x"}),{status:"wrongType"});
+  assert.deepEqual(statsBinding({...env,"PORTFOLIO_DB ":other}),{status:"misnamed"});
+  assert.deepEqual(statsBinding({OTHER:other}),{status:"misnamed"});
+  assert.deepEqual(statsBinding({}),{status:"missing"});
+});
 
 test("D1 只存统计时，首次读写均能建表，原文件链接仍然可用", async t => {
   for (const readFirst of [true,false]) {

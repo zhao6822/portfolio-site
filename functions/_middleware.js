@@ -1,4 +1,4 @@
-import { login, session, portfolio, restrict, record } from "../lib/portfolio.js";
+import { login, session, portfolio, restrict, record, statsBinding } from "../lib/portfolio.js";
 import { protectVideos } from "../lib/cos.js";
 
 const privateHeaders = {
@@ -47,7 +47,7 @@ export async function onRequest(context) {
     if (path === "/assets/js/data.js") {
       const data = restrict(await portfolio(env, url.origin), link);
       await protectVideos(data, env);
-      data.tracking = Boolean(env.PORTFOLIO_DB && link.id !== "owner");
+      data.tracking = Boolean(link.id !== "owner" && statsBinding(env).db);
       return new Response("window.PORTFOLIO_DATA = " + JSON.stringify(data) + ";", {
         headers: { ...privateHeaders, "Content-Type": "application/javascript; charset=utf-8" }
       });
@@ -59,7 +59,7 @@ export async function onRequest(context) {
       }
     }
     const response = await next();
-    if (response.ok && request.method === "GET" && response.headers.get("Content-Type")?.includes("text/html") && env.PORTFOLIO_DB) {
+    if (response.ok && request.method === "GET" && response.headers.get("Content-Type")?.includes("text/html")) {
       context.waitUntil(record(env, link, "").catch(() => console.warn("访问统计写入失败")));
     }
     const secured = new Response(response.body, response);
