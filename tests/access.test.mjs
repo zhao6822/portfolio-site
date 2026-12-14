@@ -7,10 +7,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { onRequest } from "../functions/_middleware.js";
-import { onRequestPost } from "../functions/api/links.js";
+import { onRequestGet, onRequestPost } from "../functions/api/links.js";
 import { onRequestGet as callback } from "../functions/api/callback.js";
 
-import { digest } from "../lib/portfolio.js";
+import { digest, readTotals, record } from "../lib/portfolio.js";
 import { onRequestPost as play } from "../functions/api/plays.js";
 import { DatabaseSync } from "node:sqlite";
 
@@ -88,18 +88,61 @@ test("管理员会话、无效会话、过期链接",async()=>{
   assert.equal((await visit(env,"/?visit=SAMPLECODE")).status,403);
 });
 
-test("D1 模式生成、统计、收回，未授权视频不记数", async t => {
-  const db=new DatabaseSync(":memory:");
-  t.after(()=>db.close());
-  db.exec(readFileSync(new URL("../migrations/0001.sql",import.meta.url),"utf8"));
-  const env={...environment(),LINKS_IN_D1:"1",PORTFOLIO_DB:{
+function testBinding(db) {
+  return {
     prepare(sql) {
       const stmt=db.prepare(sql);
       let args=[];
       return {bind(...values){args=values;return this;}, first:()=>stmt.get(...args),
         all:()=>({results:stmt.all(...args)}),run:()=>stmt.run(...args)};
     }
-  }};
+  };
+}
+
+test("D1 只存统计时，首次读写均能建表，原文件链接仍然可用", async t => {
+  for (const readFirst of [true,false]) {
+    const db=new DatabaseSync(":memory:");
+    t.after(()=>db.close());
+    const env={...environment(), PORTFOLIO_DB:testBinding(db)};
+    if (readFirst) assert.deepEqual(await readTotals(env.PORTFOLIO_DB),[]);
+    const login=await visit(env,"/?visit=SAMPLECODE");
+    assert.equal(login.status,303);
+    const cookie=login.headers.get("set-cookie");
+    const page=await visit(env,"/assets/js/data.js",cookie);
+    assert.match(await page.text(), /"tracking":true/);
+    await record(env,link,"");
+    await record(env,link,"two");
+    await record(env,link,"two");
+    await record(env,{id:"owner"},"");
+    const rows=await readTotals(env.PORTFOLIO_DB);
+    assert.equal(rows.length,2);
+    assert.equal(rows.find(row=>row.work_id==="").total,1);
+    assert.equal(rows.find(row=>row.work_id==="two").total,2);
+    assert.equal(db.prepare("SELECT name FROM sqlite_master WHERE name='visitor_links'").get(),undefined);
+  }
+});
+
+test("统计读取异常仍可管理原文件链接，不重试其他数据库错误", async t => {
+  const env=environment();
+  let attempts=0;
+  env.PORTFOLIO_DB={prepare(){ attempts++; throw Error("database unavailable"); }};
+  t.mock.method(globalThis,"fetch",async url=>url.endsWith("/user")
+    ? Response.json({login:"zhao6822"})
+    : Response.json({sha:"test",content:btoa(JSON.stringify({links:[link]}))}));
+  const request=new Request(origin+"/api/links",{headers:{Authorization:"Bearer test"}});
+  const result=await (await onRequestGet({request,env})).json();
+  assert.equal(result.ok,true);
+  assert.equal(result.statsError,true);
+  assert.equal(result.stats,null);
+  assert.equal(result.links[0].id,link.id);
+  assert.equal(attempts,1);
+});
+
+test("D1 模式生成、统计、收回，未授权视频不记数", async t => {
+  const db=new DatabaseSync(":memory:");
+  t.after(()=>db.close());
+  db.exec(readFileSync(new URL("../migrations/0001.sql",import.meta.url),"utf8"));
+  const env={...environment(),LINKS_IN_D1:"1",PORTFOLIO_DB:testBinding(db)};
   t.mock.method(globalThis,"fetch",async url=>{
     assert.equal(url,"https://api.github.com/user");
     return Response.json({login:"zhao6822"});

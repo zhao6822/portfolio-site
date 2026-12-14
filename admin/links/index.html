@@ -205,7 +205,11 @@ input[type=range]{accent-color:#ff753f}
       return;
     }
     $("mode").textContent = data.db ? "D1 · 权限变动即时生效" : "GitHub · 权限变动在 Cloudflare 构建完成后生效，通常约 1–2 分钟";
-    $("statsHint").textContent = data.stats ? "统计页面打开次数和实际开始播放的视频次数，不收集访客身份。" : "未启用 D1 统计。";
+    $("statsHint").textContent = data.statsError
+      ? "已绑定 D1，但统计读取失败。请检查数据库中的 view_totals 表。"
+      : data.stats
+        ? "D1 统计已启用 · 按访客链接累计页面浏览和视频播放次数，不计站长入口。"
+        : "未启用 D1 统计。请检查生产环境的 PORTFOLIO_DB 绑定，并重新部署。";
     $("upload").hidden = !data.upload;
     $("uploadHint").textContent = data.upload ? "" : "未配置 COS 直传，可在本机提取封面。";
     const names = new Map(data.works.map(w => [w.id,w.title]));
