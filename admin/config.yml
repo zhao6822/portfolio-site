@@ -74,7 +74,7 @@ collections:
                 name: id
                 widget: string
                 hint: "必填。英文小写字母 + 短横线，作品之间不可重复，如 auto-brand-film。详情页链接 project.html?id=xxx 依赖它，留空会导致作品详情页打不开"
-              - { label: 首页精选, name: featured, widget: boolean, default: false, required: false, hint: "排序靠前的三个精选作品进入首页轮播" }
+              - { label: 首页精选, name: featured, widget: boolean, default: false, required: false, hint: "首页每 3 秒切换，最多展示 5 张精选封面，开启合集后占用首位" }
               - { label: 暂不展示, name: hidden, widget: boolean, default: false, required: false }
               - { label: 排序值, name: priority, widget: number, min: 1, required: false, hint: "数字越小越靠前，留空排在后面" }
               - label: 客户 / 品牌

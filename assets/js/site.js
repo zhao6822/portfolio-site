@@ -81,14 +81,14 @@
   /* ---------------- 公共片段 ---------------- */
 
   // WebP 缩略图不可用时回退至上传原图，最后保留渐变占位。
-  function coverImage(work, view) {
+  function coverImage(work, view, lowPriority) {
     if (!work.cover) return "";
     var sizes = view === "timeline" ? "(max-width: 760px) 240px, 168px" :
       view === "player" ? "(max-width: 1160px) 100vw, 1112px" :
       "(max-width: 760px) 100vw, (max-width: 1059px) 46vw, 354px";
     var responsive = work.coverSizes ? ' sizes="' + sizes + '" srcset="' + esc(work.coverSizes) + '"' : "";
     return '<img class="cover-img" alt="" decoding="async" ' +
-      (view === "player" ? 'fetchpriority="high"' : 'loading="lazy"') +
+      (lowPriority ? 'fetchpriority="low"' : view === "player" ? 'fetchpriority="high"' : 'loading="lazy"') +
       responsive + ' src="' + esc(work.cover) + '">';
   }
 
@@ -152,11 +152,13 @@
   }
 
   function spotlight(list) {
-    var slides = DATA.customOrder ? list.slice(0,3) : list.filter(function (w) { return w.featured; }).slice(0, 3);
-    if (!slides.length) slides = list.slice(0, 3);
+    var limit = 5;
+    var featured = list.filter(function (w) { return w.featured; });
+    var slides = (DATA.customOrder || !featured.length ? list : featured).slice(0, limit);
     var reel = PROFILE.showreel;
     if (reel && reel.enabled && reel.video && reel.video.url) {
       slides.unshift(Object.assign({}, reel, { id: "__showreel", title: reel.title || "个人合集" }));
+      if (slides.length > limit) slides.pop();
     }
     var copy = $("heroCopy");
     var tagline = esc(PROFILE.tagline || PROFILE.name).replace("，", "，<br>");
@@ -169,19 +171,71 @@
       document.querySelector(".spotlight").hidden = true;
       return;
     }
-    var pos = 0;
+    var hero = document.querySelector(".hero");
+    var media = $("heroMedia");
+    media.innerHTML = slides.map(function (w, i) {
+      return '<div class="hero-frame">' + coverImage(w, "player", i > 0) + '</div>';
+    }).join("");
+
+    var pos = 0, timer, swipe, hovering = false;
+    var paused = global.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // 手动换张或暂停结束后，留足三秒再切换。所有暂停条件共用一个计时器。
+    function schedule() {
+      clearTimeout(timer);
+      if (slides.length < 2 || paused || hovering || swipe || document.hidden ||
+          document.documentElement.classList.contains("cinema-open")) return;
+      timer = setTimeout(function () { show(pos + 1); }, 3000);
+    }
     function show(index) {
+      media.children[pos].classList.remove("current");
       pos = (index + slides.length) % slides.length;
       var w = slides[pos];
-      $("heroMedia").innerHTML = coverImage(w, "player");
+      media.children[pos].classList.add("current");
       $("spotTitle").textContent = w.title;
       $("spotTitle").href = w.id === "__showreel" ? "#works" : workUrl(w.id);
       $("watch").lastChild.nodeValue = w.id === "__showreel" ? "播放合集" : "播放精选";
       $("spotCount").innerHTML = '<b>' + String(pos + 1).padStart(2, "0") + '</b> / ' + String(slides.length).padStart(2, "0");
+      schedule();
     }
     $("spotPrev").onclick = function () { show(pos - 1); };
     $("spotNext").onclick = function () { show(pos + 1); };
-    if (slides.length === 1) document.querySelector(".slide-controls").hidden = true;
+    if (slides.length === 1) {
+      document.querySelector(".slide-controls").hidden = true;
+    } else {
+      var toggle = $("spotToggle");
+      function updateToggle() {
+        toggle.setAttribute("aria-label", paused ? "开始自动轮播" : "暂停自动轮播");
+        toggle.classList.toggle("paused", paused);
+      }
+      updateToggle();
+      toggle.onclick = function () {
+        paused = !paused;
+        updateToggle();
+        schedule();
+      };
+      $("spotTitle").addEventListener("pointerenter", function (event) {
+        if (event.pointerType === "mouse") { hovering = true; schedule(); }
+      });
+      $("spotTitle").addEventListener("pointerleave", function (event) {
+        if (event.pointerType === "mouse") { hovering = false; schedule(); }
+      });
+      hero.addEventListener("touchstart", function (event) {
+        swipe = event.touches.length === 1 && !event.target.closest("button, a") ? event.touches[0] : null;
+        schedule();
+      }, { passive:true });
+      hero.addEventListener("touchcancel", function () { swipe = null; schedule(); });
+      hero.addEventListener("touchend", function (event) {
+        if (!swipe) return;
+        var dx = event.changedTouches[0].clientX - swipe.clientX;
+        var dy = event.changedTouches[0].clientY - swipe.clientY;
+        swipe = null;
+        if (Math.abs(dx) > 50 && Math.abs(dx) > 2 * Math.abs(dy)) show(pos + (dx < 0 ? 1 : -1));
+        else schedule();
+      });
+      document.addEventListener("visibilitychange", schedule);
+      // 首页和作品网格共用播放器，打开任意影片时都暂停背景。
+      new MutationObserver(schedule).observe(document.documentElement, {attributes:true, attributeFilter:["class"]});
+    }
     $("watch").onclick = function () {
       global.PortfolioPlayer.gallery(slides, pos, function (id) {
         return id === "__showreel" ? "#works" : workUrl(id);

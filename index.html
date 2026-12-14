@@ -25,7 +25,7 @@
 <meta name="twitter:title" content="赵鹏 · 作品集 — 无限进步">
 <meta name="twitter:description" content="赵鹏的作品集。">
 <meta name="twitter:image" content="https://portfolio-site-7i5.pages.dev/assets/images/og-cover.png">
-<link rel="stylesheet" href="assets/css/style.css">
+<link rel="stylesheet" href="assets/css/style.css?v=hero5">
 </head>
 <body data-page="home">
 
@@ -49,8 +49,9 @@
     <div class="container hero-inner">
       <div class="hero-copy" id="heroCopy"></div>
       <div class="spotlight">
-        <a id="spotTitle" aria-live="polite"></a>
+        <a id="spotTitle"></a>
         <div class="slide-controls">
+          <button type="button" id="spotToggle" aria-label="暂停自动轮播"></button>
           <button type="button" id="spotPrev" aria-label="上一部精选">←</button>
           <span id="spotCount"></span>
           <button type="button" id="spotNext" aria-label="下一部精选">→</button>
@@ -77,6 +78,6 @@
 
 <script src="assets/js/data.js"></script>
 <script src="assets/js/player.js"></script>
-<script src="assets/js/site.js"></script>
+<script src="assets/js/site.js?v=hero5"></script>
 </body>
 </html>
